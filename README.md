@@ -6,17 +6,42 @@ LinkMind 是一个以**知识地图 + 真实 Git 版本管理**为核心的个�
 
 ### 方式一：Docker Compose（推荐）
 
+> ⚠️ **宿主环境污染提醒**：很多开发者机器上残留着从其他项目（nacos、gitlab 等）带过来的 `POSTGRES_USER=nacos`、`FRONTEND_PORT=80` 等环境变量。Compose `${VAR:-default}` 解析时，**宿主 export 的变量优先级高于** `.env` 文件，会直接覆盖 LinkMind 的配置，导致后端拼接出 `postgresql+asyncpg://nacos:nacos@postgres:5432/nacos` 这种错误连接串、前端端口被改成 80。
+>
+> **推荐使用一键脚本**：`bash deploy/up.sh` 会先 `unset` 掉所有可能污染宿主的变量，再用 `deploy/.env` 启动 Compose，保证无论宿主环境多脏都不会覆盖。
+
 ```bash
 # 1. 准备环境变量
 cp deploy/.env.example deploy/.env
 #    至少修改 SECRET_KEY；如需对外提供服务，再按实际域名调整 CORS_ORIGINS
 
-# 2. 构建并启动 postgres、neo4j（可选）、backend、web
+# 2. 启动（一键脚本，已内置环境污染清理与健康检查等待）
+bash deploy/up.sh
+
+# 直接在自己的 shell 里组合命令（手动 compose、alembic 等）时，
+# 也可以先把 LinkMind 环境变量导入当前 shell：
+#   source deploy/set_linkmind_env.sh   # unset 宿主污染 + source deploy/.env
+#   docker compose -f deploy/docker-compose.yml up -d
+#   alembic upgrade head
+# 该脚本也可直接 bash 运行（子进程模式，退出后不影响调用方 shell）。
+
+# 或直接调用 compose（注意：宿主环境若 export 了 POSTGRES_USER/nacos、
+# FRONTEND_PORT=80 等，会覆盖 .env 的值，务必先 unset 或用上面的脚本）
 docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
 
 # 3. 查看状态与日志
 docker compose --env-file deploy/.env -f deploy/docker-compose.yml ps
 docker compose --env-file deploy/.env -f deploy/docker-compose.yml logs -f linkmind-backend
+
+# 4. 停止（保留数据卷）
+bash deploy/down.sh          # 等同于 docker compose down
+# 停止并清空所有数据卷（危险！）：bash deploy/down.sh --volumes
+
+# （可选）环境变量中心入口
+# up.sh / down.sh 内部 source 共享脚本 deploy/set_linkmind_env.sh；
+# 在你自己的 shell 里组合命令（手动 compose / alembic）时可以先：
+#   source deploy/set_linkmind_env.sh
+# 它会 unset 宿主污染变量 + source deploy/.env，后续命令直接复用。
 ```
 
 启动后默认访问：
@@ -29,7 +54,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml logs -f linkm
 | 前端健康检查 | http://localhost:8080/healthz |
 | PostgreSQL | localhost:5432（默认 `linkmind/linkmind`，库 `linkmind`） |
 
-停止服务：`docker compose --env-file deploy/.env -f deploy/docker-compose.yml down`。数据保存在 `pg-data` 等命名卷中；仅当确认要清空数据时才使用 `down -v`。
+停止服务：`bash deploy/down.sh`（或 `docker compose --env-file deploy/.env -f deploy/docker-compose.yml down`）。数据保存在 `pg-data` 等命名卷中；仅当确认要清空数据时才使用 `down -v`。
 
 ### 方式二：本地开发
 
@@ -149,7 +174,7 @@ linkmind/
 
 后端本地开发另可配置（`backend/.env`）：`DATABASE_URL`（默认 `postgresql+asyncpg://linkmind:linkmind@localhost:5432/linkmind`）、`KNOWLEDGE_ROOT`（默认 `/app/knowledge`）、`DB_ECHO`、`NEO4J_URI` / `NEO4J_USER` / `NEO4J_PASSWORD`。
 
-> 注意：宿主机 shell 中若已存在同名 `POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB`、`POSTGRES_PORT`，会覆盖 Compose 默认值。请在 `deploy/.env` 中显式声明，或用 `docker compose config` 核对最终配置。
+> 注意：宿主机 shell 中若已存在同名 `POSTGRES_USER`、`POSTGRES_PASSWORD`、`POSTGRES_DB`、`POSTGRES_PORT`、`FRONTEND_PORT` 等，会通过 compose `${VAR:-default}` 的**进程环境优先**机制完全覆盖 `deploy/.env`。标准修复见上方"方式一"提醒：**直接使用 `bash deploy/up.sh` 即可**，脚本会先 `unset` 掉所有已知的污染变量，再加载 `.env` 注入进程环境；也可手动 `unset` 后运行 `docker compose config` 核对最终配置。
 
 ## 数据库初始化与迁移
 

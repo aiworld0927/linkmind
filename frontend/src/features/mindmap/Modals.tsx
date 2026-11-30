@@ -1,10 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore, useActiveMap, ModalState, selectInfo } from '@/store';
 import type { FsDirListing, GitRepo } from '@/features/git/types';
 import { gitApi } from '@/features/git/api';
 import { errorMessage } from '@/utils/http';
 
-/** Modal 统一容器 */
+/** Modal 统一容器；open 时自动聚焦内部第一个 input/textarea 并全选内容 */
 function ModalWrap({
   open,
   title,
@@ -15,6 +15,7 @@ function ModalWrap({
   okClass = 'mini primary',
   err,
   bodyMaxWidth,
+  autoFocus = true,
 }: {
   open: boolean;
   title: string;
@@ -25,10 +26,39 @@ function ModalWrap({
   okClass?: string;
   err?: string;
   bodyMaxWidth?: number;
+  /** 打开时是否自动聚焦首个可编辑元素；默认 true */
+  autoFocus?: boolean;
 }): JSX.Element {
   const [errMsg, setErrMsg] = useState<string>(err ?? '');
   const [busy, setBusy] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const prevOpenRef = useRef(false);
   useEffect(() => setErrMsg(err ?? ''), [err]);
+
+  // open 从 false → true 时，聚焦 body 里的第一个 input/textarea 并全选已有内容
+  useLayoutEffect(() => {
+    if (!open) {
+      prevOpenRef.current = false;
+      return;
+    }
+    if (!autoFocus) {
+      prevOpenRef.current = true;
+      return;
+    }
+    if (prevOpenRef.current) return;
+    prevOpenRef.current = true;
+    // 等到下一个 tick，确保 DOM 已挂载
+    const t = requestAnimationFrame(() => {
+      const el = bodyRef.current?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+        'input:not([disabled]), textarea:not([disabled])',
+      );
+      if (!el) return;
+      el.focus();
+      // input 全选（方便直接覆盖），textarea 仅聚焦
+      if (el.tagName === 'INPUT') el.select();
+    });
+    return () => cancelAnimationFrame(t);
+  }, [open, autoFocus]);
 
   const handleOk = async (): Promise<void> => {
     if (!onOk) {
@@ -62,7 +92,7 @@ function ModalWrap({
             关闭
           </button>
         </div>
-        <div className="modal-bd">{children}</div>
+        <div className="modal-bd" ref={bodyRef}>{children}</div>
         <div className="modal-err">{errMsg}</div>
         <div className="modal-ft">
           <button className="mini" onClick={onClose} disabled={busy}>
@@ -611,12 +641,29 @@ function RepoModal(): JSX.Element {
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
 
+  const formRef = useRef<HTMLDivElement>(null);
   const isOpen = modal?.kind === 'repo';
+
   useEffect(() => {
     if (!isOpen) return;
     setName('');
     setFsPath('');
     setErr('');
+  }, [isOpen]);
+
+  // RepoModal 是条件渲染，挂载时自动聚焦首个 input
+  useLayoutEffect(() => {
+    if (!isOpen) return;
+    const t = requestAnimationFrame(() => {
+      const el = formRef.current?.querySelector<HTMLInputElement>(
+        'input:not([disabled])',
+      );
+      if (el) {
+        el.focus();
+        el.select();
+      }
+    });
+    return () => cancelAnimationFrame(t);
   }, [isOpen]);
 
   const candidates = useMemo(
@@ -666,7 +713,7 @@ function RepoModal(): JSX.Element {
             关闭
           </button>
         </div>
-        <div className="modal-bd">
+        <div className="modal-bd" ref={formRef}>
           <label>仓库名称</label>
           <input
             maxLength={30}
