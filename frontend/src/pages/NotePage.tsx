@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { message } from 'antd';
 import { MarkdownView } from '@/features/notes/MarkdownView';
 import { VditorEditor } from '@/features/notes/VditorEditor';
-import { renderMarkdown } from '@/features/notes/markdown';
 import { useAppStore } from '@/store';
 import { mindmapApi } from '@/features/mindmap/api';
 import type { NoteDetail } from '@/features/mindmap/api';
@@ -100,8 +99,6 @@ export function NotePage(): JSX.Element {
     };
   }, [mapId, nodeId, propId]);
 
-  const result = useMemo(() => renderMarkdown(draft), [draft]);
-
   useEffect(() => {
     window.scrollTo({ top: 0 });
   }, [mode]);
@@ -139,8 +136,13 @@ export function NotePage(): JSX.Element {
         <b>{title}</b>
         {node && <span className="node">所属节点：{node}</span>}
         <span className="sp" />
+        {mapId && (
+          <Link className="bar-link" to={`/map/${encodeURIComponent(mapId)}`}>
+            ← 返回脑图
+          </Link>
+        )}
         <Link className="bar-link" to="/">
-          ← 返回首页
+          返回首页
         </Link>
         {canSave && mode === 'edit' && (
           <button className="mini primary" onClick={handleSave} disabled={saving || loading}>
@@ -166,7 +168,7 @@ export function NotePage(): JSX.Element {
             }}
           />
         ) : (
-          <MarkdownView result={result} />
+          <MarkdownView markdown={draft} />
         )}
       </div>
     </div>

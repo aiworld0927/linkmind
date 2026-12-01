@@ -104,7 +104,8 @@ function handleIndentTab(
 
   if (!open) return <div id="modal" />;
   return (
-    <div id="modal" className="on" onClick={(e) => e.target === e.currentTarget && onClose()}>
+    // 遮罩空白点击不关闭，避免误触丢失未保存内容；仅关闭/取消按钮退出
+    <div id="modal" className="on">
       <div className="modal" style={bodyMaxWidth ? { width: bodyMaxWidth } : undefined}>
         <div className="modal-hd">
           <b>{title}</b>
@@ -657,7 +658,7 @@ function PickerModal(): JSX.Element {
   };
 
   return (
-    <div id="picker" className="on" onClick={(e) => e.target === e.currentTarget && closeModal()}>
+    <div id="picker" className="on">
       <div className="pk">
         <div className="pk-hd">
           <b>导入知识地图</b>
@@ -1004,7 +1005,7 @@ function RepoModal(): JSX.Element {
   if (!isOpen) return <div id="repoDlg" />;
 
   return (
-    <div id="repoDlg" className="on" onClick={(e) => e.target === e.currentTarget && closeModal()}>
+    <div id="repoDlg" className="on">
       <div className="modal" style={{ width: 520 }}>
         <div className="modal-hd">
           <b>添加知识仓库</b>

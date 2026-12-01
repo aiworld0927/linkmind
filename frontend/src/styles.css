@@ -1377,8 +1377,11 @@ table.files tr:hover td {
 }
 .lm-page {
   background: var(--bg);
-  min-height: 100vh;
-  overflow: auto;
+  /* 路由外层和 body 都是 overflow:hidden，笔记页必须自己占满剩余高度并滚动 */
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
 }
 .lm-note-header {
   position: sticky;
@@ -1578,11 +1581,132 @@ table.files tr:hover td {
   font-family: ui-monospace, Menlo, Consolas, monospace;
 }
 .lm-note-markdown pre {
+  position: relative;
   background: #0f172a;
   color: #e2e8f0;
   border-radius: 8px;
-  padding: 14px 16px;
+  /* 顶部预留复制按钮位置，避免遮挡首行代码 */
+  padding: 42px 16px 14px;
   overflow: auto;
+}
+
+/* ---- 代码块一键复制 ---- */
+.lm-note-markdown .lm-code-copy {
+  position: absolute;
+  top: 9px;
+  right: 10px;
+  padding: 3px 10px;
+  border: 1px solid #526173;
+  border-radius: 5px;
+  background: #334255;
+  color: #e6edf5;
+  font-size: 12px;
+  line-height: 1.5;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.lm-note-markdown pre:hover .lm-code-copy,
+.lm-note-markdown .lm-code-copy:focus-visible {
+  opacity: 1;
+}
+.lm-note-markdown .lm-code-copy:hover {
+  background: #475569;
+}
+.lm-note-markdown .lm-code-copy[data-state='success'] {
+  border-color: #34d399;
+  color: #a7f3d0;
+  opacity: 1;
+}
+.lm-note-markdown .lm-code-copy[data-state='error'] {
+  border-color: #f87171;
+  color: #fecaca;
+  opacity: 1;
+}
+
+/* ---- Mermaid 点击放大 ---- */
+.lm-note-markdown .language-mermaid {
+  position: relative;
+  cursor: zoom-in;
+}
+.lm-note-markdown .language-mermaid::after {
+  content: '点击放大';
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: rgba(31, 45, 61, 0.82);
+  color: #fff;
+  font-size: 12px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+.lm-note-markdown .language-mermaid:hover::after {
+  opacity: 1;
+}
+.lm-diagram-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(15, 23, 42, 0.72);
+}
+.lm-diagram-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(1400px, 96vw);
+  height: 92vh;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #fff;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.35);
+}
+.lm-diagram-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+.lm-diagram-toolbar b {
+  font-size: 14px;
+}
+.lm-diagram-toolbar .lm-diagram-zoom {
+  min-width: 62px;
+}
+.lm-diagram-hint {
+  margin-left: 12px;
+  color: #8a94a6;
+  font-size: 12px;
+  font-weight: 400;
+}
+.lm-diagram-canvas {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 24px;
+  background: #f8fafc;
+  cursor: grab;
+  overscroll-behavior: contain;
+}
+.lm-diagram-canvas.dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+.lm-diagram-canvas svg {
+  display: block;
+  /* 用实际布局宽度实现缩放，放大后可正常出现滚动条 */
+  width: calc(100% * var(--diagram-zoom, 1));
+  max-width: none !important;
+  height: auto;
+  margin: 0 auto;
 }
 .lm-note-markdown pre code {
   background: none;
