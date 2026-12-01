@@ -1,11 +1,31 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore, useActiveMap, ModalState, selectInfo } from '@/store';
-import type { FsDirListing, GitRepo } from '@/features/git/types';
+import type { FsDirListing } from '@/features/git/types';
+import type { TreeNode } from '@/types';
 import { gitApi } from '@/features/git/api';
 import { errorMessage } from '@/utils/http';
 
-/** Modal 统一容器；open 时自动聚焦内部第一个 input/textarea 并全选内容 */
-function ModalWrap({
+/**
+ * Tab 键在 textarea 内插入两个空格（而不是跳出输入框），
+ * 便于用缩进书写/对齐大纲；与辅助线（每 2 字符一条）保持一致。
+ */
+function handleIndentTab(
+  e: React.KeyboardEvent<HTMLTextAreaElement>,
+  value: string,
+  setValue: (next: string) => void,
+): void {
+  if (e.key !== 'Tab') return;
+  e.preventDefault();
+  const el = e.currentTarget;
+  const start = el.selectionStart;
+  const end = el.selectionEnd;
+  setValue(`${value.slice(0, start)}  ${value.slice(end)}`);
+  requestAnimationFrame(() => {
+    el.selectionStart = el.selectionEnd = start + 2;
+  });
+}
+
+/** Modal 统一容器；open 时自动聚焦内部第一个 input/textarea 并全选内容 */function ModalWrap({
   open,
   title,
   onClose,
@@ -420,106 +440,221 @@ function PropModal(): JSX.Element {
 }
 
 // ---------- PickerModal ----------
+// 交互（docs/15 §C-7）：
+//  打开即展示 KNOWLEDGE_ROOT 顶层目录（无需先登记 Git 仓库）
+//  支持逐级下钻 / 上一级 / 面包屑回跳
+//  fs 模式 title 强制 = 目录名，因此根目录（path=''）禁止导入
+//  >500 个 md 时后端返回 400，前端二次确认后带 force=1 重试
 interface PickerState {
-  repos: GitRepo[];
-  repoId: string | null;
   listing: FsDirListing | null;
   loading: boolean;
   err: string;
   importing: boolean;
+  /** 待强确认的导入（>500 md 警告） */
+  confirmForce: { path: string; name: string } | null;
+  /** 当前浏览根目录的服务器绝对路径（默认 KNOWLEDGE_ROOT） */
+  root: string;
+  /** 是否使用了非默认根目录（影响导入参数：需拼成绝对路径） */
+  rootCustom: boolean;
+  /** 本次弹窗内已进入过的子目录（相对当前根），用于文件夹打开/关闭图标 */
+  opened: string[];
+}
+
+/** 文件夹图标：open=true 打开态（内含纸张），false 关闭态 */
+function FolderIcon({ open }: { open: boolean }): JSX.Element {
+  return (
+    <svg className="pk-dir-ic" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+      {open ? (
+        <>
+          <path
+            d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5V10H5.6a2 2 0 0 0-1.9 1.4L3 13V6.5z"
+            fill="#fbbf24"
+            stroke="#e79a12"
+            strokeWidth="1"
+          />
+          <path
+            d="M5.6 10H21l-2.5 7.6a1.5 1.5 0 0 1-1.4 1H4.4a1.5 1.5 0 0 1-1.4-2L5.6 10z"
+            fill="#fcd34d"
+            stroke="#e79a12"
+            strokeWidth="1"
+          />
+        </>
+      ) : (
+        <path
+          d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.2l2 2h8.8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5v-11z"
+          fill="#fbbf24"
+          stroke="#e79a12"
+          strokeWidth="1"
+        />
+      )}
+    </svg>
+  );
 }
 
 function PickerModal(): JSX.Element {
   const modal = useAppStore((s) => s.modal);
   const closeModal = useAppStore((s) => s.closeModal);
   const importMap = useAppStore((s) => s.importMap);
+  const importText = useAppStore((s) => s.importText);
 
   const isOpen = modal?.kind === 'picker';
 
+  /** 导入通道：服务器目录（fs 真源）/ TXT 大纲（DB 真源） */
+  const [tab, setTab] = useState<'dir' | 'txt'>('dir');
+
   const [state, setState] = useState<PickerState>({
-    repos: [],
-    repoId: null,
     listing: null,
     loading: false,
     err: '',
     importing: false,
+    confirmForce: null,
+    root: '',
+    rootCustom: false,
+    opened: [],
   });
 
-  // 打开时加载 repos 列表
-  useEffect(() => {
-    if (!isOpen) return;
-    (async () => {
-      setState((s) => ({ ...s, loading: true, err: '', repos: [], repoId: null, listing: null }));
-      try {
-        const r = await gitApi.listRepos();
-        setState((s) => ({ ...s, repos: r.data, loading: false }));
-      } catch (e) {
-        setState((s) => ({
-          ...s,
-          loading: false,
-          err: e instanceof Error ? e.message : '加载失败',
-        }));
-      }
-    })();
-  }, [isOpen]);
+  /** 根目录切换输入态 */
+  const [rootEditing, setRootEditing] = useState(false);
+  const [rootInput, setRootInput] = useState('');
 
-  // 选中 repo 后加载根目录 listing
-  const enterRepo = async (repo: GitRepo): Promise<void> => {
-    setState((s) => ({ ...s, repoId: repo.id, loading: true, err: '', listing: null }));
-    try {
-      const r = await gitApi.listDirs(repo.fs_path);
-      setState((s) => ({ ...s, listing: r.data, loading: false }));
-    } catch (e) {
-      setState((s) => ({
-        ...s,
-        loading: false,
-        err: e instanceof Error ? e.message : '读取失败',
-      }));
-    }
-  };
+  /** TXT 页签状态（地图名称取大纲第一行，不再单独维护） */
+  const [txt, setTxt] = useState<{ content: string; fileName: string }>({
+    content: '',
+    fileName: '',
+  });
 
-  const cd = async (path: string): Promise<void> => {
+  /** 读取指定目录（path 相对 root；root 为空 = KNOWLEDGE_ROOT，custom 标记是否自定义根） */
+  const loadDir = async (
+    path: string,
+    rootPath?: string,
+    custom?: boolean,
+    resetOpened = false,
+  ): Promise<boolean> => {
     setState((s) => ({ ...s, loading: true, err: '' }));
     try {
-      const r = await gitApi.listDirs(path);
-      setState((s) => ({ ...s, listing: r.data, loading: false }));
+      const r = await gitApi.listDirs(path, rootPath);
+      setState((s) => {
+        // 只有「切换根目录」才重置打开态；普通导航保留已进入过的目录（用于打开态图标）
+        const nextOpened = resetOpened
+          ? []
+          : path
+            ? Array.from(new Set([...s.opened, path]))
+            : s.opened;
+        return {
+          ...s,
+          listing: r.data,
+          loading: false,
+          root: r.data.root ?? '',
+          rootCustom: custom === undefined ? s.rootCustom : custom,
+          opened: nextOpened,
+        };
+      });
+      return true;
     } catch (e) {
       setState((s) => ({
         ...s,
         loading: false,
-        err: e instanceof Error ? e.message : '读取失败',
+        err: e instanceof Error ? e.message : '读取目录失败',
       }));
+      return false;
     }
   };
 
-  const goRepoStep = (): void => {
-    setState((s) => ({ ...s, repoId: null, listing: null, err: '' }));
+  /** 在当前根目录内导航（保持自定义根） */
+  const nav = (path: string): Promise<boolean> =>
+    loadDir(path, state.rootCustom ? state.root || undefined : undefined, state.rootCustom);
+
+  /** 应用「切换根目录」输入：必须是服务器绝对路径 */
+  const applyRoot = async (): Promise<void> => {
+    const v = rootInput.trim();
+    if (!v) {
+      setState((s) => ({ ...s, err: '请输入根目录绝对路径' }));
+      return;
+    }
+    if (!v.startsWith('/')) {
+      setState((s) => ({ ...s, err: '根目录必须是服务器绝对路径（以 / 开头）' }));
+      return;
+    }
+    if (await loadDir('', v, true, true)) setRootEditing(false);
   };
 
-  const onImport = async (): Promise<void> => {
-    const { repoId, listing } = state;
-    if (!repoId || !listing) return;
-    setState((s) => ({ ...s, importing: true, err: '' }));
+  // 打开时默认加载 KNOWLEDGE_ROOT
+  useEffect(() => {
+    if (!isOpen) return;
+    setTab('dir');
+    setRootEditing(false);
+    setRootInput('');
+    setState({
+      listing: null,
+      loading: true,
+      err: '',
+      importing: false,
+      confirmForce: null,
+      root: '',
+      rootCustom: false,
+      opened: [],
+    });
+    setTxt({ content: '', fileName: '' });
+    void loadDir('');
+  }, [isOpen]);
+
+  /** 选择 txt/md 文件后读入文本（地图名取大纲第一行，无需单独填写） */
+  const onPickFile = (file: File | undefined): void => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setTxt({ content: String(reader.result ?? ''), fileName: file.name });
+    };
+    reader.readAsText(file, 'utf-8');
+  };
+
+  /** TXT 大纲导入（第一行即地图名称） */
+  const doImportText = async (): Promise<void> => {
+    if (!txt.content.trim()) {
+      setState((s) => ({ ...s, err: '请先选择或粘贴大纲文本' }));
+      return;
+    }
+    setState((s) => ({ ...s, importing: true, err: '', confirmForce: null }));
     try {
-      // C-7：后端扫描目录并直接落库，前端不再自行构造 TreeMap
-      await importMap({
-        path: listing.path,
-        repo_id: repoId,
-        title: listing.name,
-      });
+      await importText({ content: txt.content });
       closeModal();
     } catch (e) {
-      setState((s) => ({
-        ...s,
-        importing: false,
-        err: errorMessage(e, '导入失败'),
-      }));
+      setState((s) => ({ ...s, importing: false, err: errorMessage(e, '导入失败') }));
+    }
+  };
+
+  const doImport = async (path: string, force = false): Promise<void> => {
+    setState((s) => ({ ...s, importing: true, err: '', confirmForce: null }));
+    try {
+      await importMap({ path, mode: 'fs', force });
+      closeModal();
+    } catch (e) {
+      const msg = errorMessage(e, '导入失败');
+      // 目录 md 过多 → 提示用户二次确认后强制导入
+      if (!force && msg.includes('force=1')) {
+        const name = path.split('/').pop() ?? path;
+        setState((s) => ({ ...s, importing: false, confirmForce: { path, name } }));
+        return;
+      }
+      setState((s) => ({ ...s, importing: false, err: msg }));
     }
   };
 
   if (!isOpen) return <div id="picker" />;
 
-  const { repos, repoId, listing, loading, err, importing } = state;
+  const { listing, loading, err, importing, confirmForce } = state;
+  const atRoot = !listing || listing.path === '';
+  /** 默认根目录（KNOWLEDGE_ROOT）本身不可导入；自定义根目录允许直接导入 */
+  const canImportHere = !!listing && !(atRoot && !state.rootCustom);
+  // 面包屑：根目录名 / 各级子目录
+  const crumbs = listing && listing.path ? listing.path.split('/') : [];
+
+  /** 把相对当前根目录的路径转成导入参数：默认根用相对路径，自定义根用绝对路径 */
+  const importPath = (rel: string): string => {
+    if (!state.rootCustom) return rel;
+    const root = (state.root || '').replace(/\/+$/, '');
+    return rel ? `${root}/${rel}` : root;
+  };
 
   return (
     <div id="picker" className="on" onClick={(e) => e.target === e.currentTarget && closeModal()}>
@@ -531,100 +666,264 @@ function PickerModal(): JSX.Element {
           </button>
         </div>
 
-        <div className="pk-path">
-          {!repoId ? (
-            <span>选择知识仓库</span>
-          ) : (
-            <span>
-              <a onClick={goRepoStep}>仓库：{repos.find((r) => r.id === repoId)?.name}</a>
-              <span> / </span>
-              <span className="cur">{listing?.path ?? ''}</span>
-            </span>
-          )}
+        <div className="pk-tabs">
+          <button
+            className={`mini ${tab === 'dir' ? 'primary' : ''}`}
+            onClick={() => setTab('dir')}
+            disabled={importing}
+          >
+            服务器目录
+          </button>
+          <button
+            className={`mini ${tab === 'txt' ? 'primary' : ''}`}
+            onClick={() => setTab('txt')}
+            disabled={importing}
+          >
+            TXT 文本
+          </button>
         </div>
 
-        <div className="pk-list">
-          {loading && <div className="pk-empty">加载中…</div>}
-          {!loading && !repoId && (
-            <>
-              {repos.length === 0 ? (
-                <div className="pk-empty">
-                  {err ? err : '还没有知识仓库'}
-                  <br />
-                  点击下方「添加仓库」登记一个
-                </div>
+        {tab === 'dir' ? (
+          <>
+            {/* 根目录：默认 KNOWLEDGE_ROOT，可切换为其他服务器绝对路径 */}
+            <div className="pk-rootbar">
+              <span className="pk-root-label">
+                <FolderIcon open />
+                根目录
+              </span>
+              {rootEditing ? (
+                <>
+                  <input
+                    className="pk-root-input"
+                    value={rootInput}
+                    placeholder="/data/knowledge（服务器绝对路径）"
+                    onChange={(e) => setRootInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void applyRoot();
+                      if (e.key === 'Escape') setRootEditing(false);
+                    }}
+                    autoFocus
+                  />
+                  <button className="mini primary" onClick={() => void applyRoot()} disabled={loading}>
+                    确定
+                  </button>
+                  <button className="mini" onClick={() => setRootEditing(false)}>
+                    取消
+                  </button>
+                </>
               ) : (
-                repos.map((r) => (
-                  <div
-                    className="pk-row"
-                    key={r.id}
-                    onClick={() => void enterRepo(r)}
+                <>
+                  <code className="pk-root-path" title={listing?.root || 'KNOWLEDGE_ROOT'}>
+                    {listing?.root || 'KNOWLEDGE_ROOT'}
+                  </code>
+                  <button
+                    className="mini"
+                    onClick={() => {
+                      setRootInput(listing?.root || '');
+                      setRootEditing(true);
+                    }}
+                    disabled={loading}
                   >
-                    <span className="nm">{r.name}</span>
-                    <span className="meta">
-                      {r.path} · {r.branch}
-                    </span>
-                  </div>
-                ))
+                    切换根目录
+                  </button>
+                  {state.rootCustom && (
+                    <button
+                      className="mini"
+                      onClick={() => {
+                        setRootEditing(false);
+                        setRootInput('');
+                        void loadDir('', undefined, false, true);
+                      }}
+                      disabled={loading}
+                    >
+                      默认根目录
+                    </button>
+                  )}
+                </>
               )}
-            </>
-          )}
-          {!loading && repoId && listing && (
-            <>
-              {listing.dirs.length === 0 ? (
-                <div className="pk-empty">当前目录没有子目录，可直接导入此目录</div>
-              ) : (
-                listing.dirs.map((d) => (
-                  <div
-                    className="pk-row"
-                    key={d.path}
-                    onClick={() => void cd(d.path)}
-                  >
-                    <span className="nm">{d.name}</span>
-                    <span className="meta">
-                      {d.mdCount} 篇文档{d.hasChildren ? ' · 含子目录' : ''}
+            </div>
+            {!rootEditing && (
+              <div className="pk-hint">
+                默认浏览 KNOWLEDGE_ROOT；也可点击「切换根目录」填写其他服务器绝对路径（容器内需已挂载该目录）。
+              </div>
+            )}
+
+            <div className="pk-path">
+              <span>
+                <a
+                  onClick={() => void loadDir('', state.rootCustom ? state.root : undefined, state.rootCustom)}
+                  title={state.rootCustom ? '回到所选根目录' : '回到知识库根目录（KNOWLEDGE_ROOT）'}
+                >
+                  {(listing?.rootName ?? '知识库') + '/'}
+                </a>
+                {crumbs.map((seg, i) => {
+                  const sub = crumbs.slice(0, i + 1).join('/');
+                  const last = i === crumbs.length - 1;
+                  return (
+                    <span key={sub}>
+                      {last ? (
+                        <span className="cur">{seg}</span>
+                      ) : (
+                        <a onClick={() => void nav(sub)}>{seg}</a>
+                      )}
+                      {!last && <span> / </span>}
                     </span>
-                  </div>
-                ))
+                  );
+                })}
+              </span>
+            </div>
+
+            <div className="pk-list">
+              {loading && <div className="pk-empty">加载中…</div>}
+              {!loading && listing && (
+                <>
+                  {listing.dirs.length === 0 ? (
+                    <div className="pk-empty">
+                      {atRoot
+                        ? state.rootCustom
+                          ? '该根目录没有子目录，可直接导入此目录'
+                          : '知识库根目录下没有子目录，请先将知识目录放入 KNOWLEDGE_ROOT，或切换根目录'
+                        : '当前目录没有子目录，可直接导入此目录'}
+                    </div>
+                  ) : (
+                    listing.dirs.map((d) => (
+                      <div className="pk-row" key={d.path} onClick={() => void nav(d.path)}>
+                        <FolderIcon open={state.opened.includes(d.path)} />
+                        <span className="nm">{d.name}</span>
+                        <span className="meta">
+                          {d.mdCount} 篇文档{d.hasChildren ? ' · 含子目录' : ''}
+                        </span>
+                      </div>
+                    ))
+                  )}
+                </>
               )}
-            </>
-          )}
-          {!loading && repoId && !listing && !err && <div className="pk-empty">请稍候…</div>}
-        </div>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="pk-path">
+              <span>
+                第一行 = 知识地图名称；缩进（2 空格）表示下一级；也支持 Markdown 列表 / 标题
+              </span>
+            </div>
+            <div className="pk-list pk-txt">
+              <label
+                className={`pk-drop ${txt.fileName ? 'has' : ''}`}
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  onPickFile(e.dataTransfer.files?.[0]);
+                }}
+              >
+                <input
+                  type="file"
+                  accept=".txt,.md,.markdown,text/plain,text/markdown"
+                  onChange={(e) => onPickFile(e.target.files?.[0])}
+                  hidden
+                />
+                <span className="pk-drop-ic">⇪</span>
+                <span className="pk-drop-main">
+                  {txt.fileName || '点击选择文件，或拖拽到这里'}
+                </span>
+                <span className="pk-drop-sub">
+                  {txt.fileName
+                    ? '已读取内容，可在下方继续编辑'
+                    : '支持 .txt / .md，也可以直接在下方粘贴大纲'}
+                </span>
+              </label>
+
+              <div className="pk-field">
+                <label>
+                  大纲内容
+                  <em>第一行就是地图名称，无需另填；缩进两空格一级，竖向辅助线每 2 字符一条</em>
+                </label>
+                <textarea
+                  className="pk-text"
+                  placeholder={'架构师\n  架构指标\n    SLA服务等级协议\n      可用性\n      准确性'}
+                  value={txt.content}
+                  onChange={(e) => setTxt((s) => ({ ...s, content: e.target.value }))}
+                  rows={10}
+                  spellCheck={false}
+                  onKeyDown={(e) =>
+                    handleIndentTab(e, txt.content, (next) =>
+                      setTxt((s) => ({ ...s, content: next })),
+                    )
+                  }
+                />
+              </div>
+            </div>
+          </>
+        )}
 
         <div className="pk-ft">
-          <span className={`pk-tip ${err ? 'err' : ''}`}>
-            {err
-              ? err
-              : !repoId
-              ? repos.length
-                ? `共 ${repos.length} 个知识仓库，选择后进入目录`
-                : '请先添加知识仓库'
-              : listing
-              ? `将把「${listing.name}」作为区块与根目录，含 ${listing.mdCount} 篇文档`
-              : ''}
+          <span className={`pk-tip ${err || confirmForce ? 'err' : ''}`}>
+            {tab === 'txt'
+              ? err ||
+                (txt.content.trim()
+                  ? `共 ${txt.content.split('\n').filter((l) => l.trim()).length} 行文本，节点数由缩进层级决定`
+                  : '选择 .txt/.md 文件，或直接粘贴大纲文本')
+              : confirmForce
+                ? `「${confirmForce.name}」文档较多，导入可能耗时较长，确定继续吗？`
+                : err
+                  ? err
+                  : !listing
+                    ? ''
+                    : atRoot
+                      ? state.rootCustom
+                        ? `当前根目录「${listing.name}」含 ${listing.mdCount} 篇文档，可直接导入，或下钻选择子目录`
+                        : `共 ${listing.dirs.length} 个目录，请下钻选择要导入的目录（根目录不可直接导入）`
+                      : `将把「${listing.name}」作为知识地图，含 ${listing.mdCount} 篇文档`}
           </span>
           <span style={{ flex: 1 }} />
-          <button className="mini" onClick={() => closeModal()} disabled={importing}>
-            添加仓库…
-          </button>
-          <button
-            className="mini"
-            onClick={() => {
-              if (!listing || listing.parent === null || !repoId) return;
-              void cd(listing.parent);
-            }}
-            disabled={!listing || listing.parent === null}
-          >
-            上一级
-          </button>
-          <button
-            className="mini primary"
-            onClick={onImport}
-            disabled={!repoId || !listing || importing}
-          >
-            {importing ? '扫描中…' : '导入此目录'}
-          </button>
+          {tab === 'txt' ? (
+            <>
+              <button className="mini" onClick={closeModal} disabled={importing}>
+                取消
+              </button>
+              <button
+                className="mini primary"
+                onClick={() => void doImportText()}
+                disabled={importing || !txt.content.trim()}
+              >
+                {importing ? '导入中…' : '导入文本'}
+              </button>
+            </>
+          ) : confirmForce ? (
+            <>
+              <button
+                className="mini"
+                onClick={() => setState((s) => ({ ...s, confirmForce: null }))}
+                disabled={importing}
+              >
+                取消
+              </button>
+              <button
+                className="mini primary"
+                onClick={() => void doImport(confirmForce.path, true)}
+                disabled={importing}
+              >
+                {importing ? '导入中…' : '仍然导入'}
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                className="mini"
+                onClick={() => listing && void nav(listing.parent ?? '')}
+                disabled={!listing || listing.parent === null || loading}
+              >
+                上一级
+              </button>
+              <button
+                className="mini primary"
+                onClick={() => listing && void doImport(importPath(listing.path))}
+                disabled={!canImportHere || importing || loading}
+              >
+                {importing ? '导入中…' : listing ? `导入「${listing.name}」` : '导入此目录'}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>
@@ -763,6 +1062,84 @@ function RepoModal(): JSX.Element {
   );
 }
 
+// ---------- OutlineModal ----------
+/** 把当前脑图序列化成 TXT 大纲（第一行 = 地图名称，其后每级 2 空格缩进）。 */
+function serializeOutline(map: { title: string; nodes?: TreeNode[] }): string {
+  const lines: string[] = [map.title];
+  const walk = (nodes: TreeNode[] | undefined, depth: number): void => {
+    (nodes ?? []).forEach((n) => {
+      lines.push('  '.repeat(depth) + n.name);
+      walk(n.children, depth + 1);
+    });
+  };
+  walk(map.nodes, 1);
+  return lines.join('\n');
+}
+
+/**
+ * 大纲编辑：以 TXT 缩进大纲方式查看并整体替换脑图结构（仅 DB 真源地图）。
+ * 与「导入 TXT」使用同一套格式，便于双向复制粘贴。
+ */
+function OutlineModal(): JSX.Element {
+  const modal = useAppStore((s) => s.modal);
+  const closeModal = useAppStore((s) => s.closeModal);
+  const updateOutline = useAppStore((s) => s.updateOutline);
+  const map = useActiveMap();
+  const isOpen = modal?.kind === 'outline';
+
+  const [text, setText] = useState('');
+  const isFs = map?.mode === 'fs';
+
+  useEffect(() => {
+    if (!isOpen || !map) return;
+    setText(serializeOutline(map));
+    // 仅在打开瞬间初始化一次，避免编辑中被覆盖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
+
+  return (
+    <ModalWrap
+      open={isOpen}
+      title={`大纲编辑${map ? ` · ${map.title}` : ''}`}
+      onClose={closeModal}
+      okText="保存大纲"
+      bodyMaxWidth={760}
+      autoFocus={false}
+      onOk={async () => {
+        if (!map) return '地图尚未加载';
+        if (isFs) return '磁盘真源地图请直接在服务器上编辑目录/文件';
+        if (!text.trim()) return '大纲不能为空';
+        await updateOutline(map.id, { content: text });
+        return undefined;
+      }}
+    >
+      {isFs ? (
+        <div className="pk-tip err">
+          当前是磁盘真源地图（目录：{map?.fs_path}），结构以磁盘为准，不支持大纲改写。
+          可先「同步到 DB 模式」后再编辑。
+        </div>
+      ) : (
+        <>
+          <div className="pk-field">
+            <label>
+              大纲
+              <em>第一行是地图名称，缩进两空格表示下一级；保存会整体替换现有节点</em>
+            </label>
+            <textarea
+              className="pk-text"
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              rows={14}
+              spellCheck={false}
+              onKeyDown={(e) => handleIndentTab(e, text, setText)}
+            />
+          </div>
+        </>
+      )}
+    </ModalWrap>
+  );
+}
+
 // ---------- 统一出口 ----------
 export function Modals(): JSX.Element {
   const modal = useAppStore((s) => s.modal);
@@ -778,6 +1155,7 @@ export function Modals(): JSX.Element {
       )}
       {modal?.kind === 'picker' && <PickerModal />}
       {modal?.kind === 'repo' && <RepoModal />}
+      {modal?.kind === 'outline' && <OutlineModal />}
     </>
   );
 }

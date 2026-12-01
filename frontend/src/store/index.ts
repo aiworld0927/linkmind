@@ -3,7 +3,7 @@ import type { NotePayload, RepoRef, TreeNode, TreeNodeProp, TreeMap } from '@/ty
 import { countNodes, countProps, VIEW_MAX_K, VIEW_MIN_K } from '@/utils/layout';
 import { errorMessage } from '@/utils/http';
 import { mindmapApi } from '@/features/mindmap/api';
-import type { ImportMapPayload, MapSummary } from '@/features/mindmap/api';
+import type { ImportMapPayload, ImportTextPayload, MapSummary } from '@/features/mindmap/api';
 
 // ---------- Modal 类型 ----------
 export interface MapModalState {
@@ -37,12 +37,18 @@ export interface RepoModalState {
   kind: 'repo';
 }
 
+/** 大纲编辑：以 TXT 缩进大纲方式查看/修改整棵脑图结构 */
+export interface OutlineModalState {
+  kind: 'outline';
+}
+
 export type ModalState =
   | MapModalState
   | NodeModalState
   | PropModalState
   | PickerModalState
-  | RepoModalState;
+  | RepoModalState
+  | OutlineModalState;
 
 export interface LogEntry {
   t: string;
@@ -116,6 +122,8 @@ function summaryToMap(item: MapSummary): TreeMap {
     node_count: item.node_count ?? 0,
     prop_count: item.prop_count ?? 0,
     loaded: false,
+    mode: item.mode ?? 'fs',
+    fs_path: item.fs_path ?? null,
   };
 }
 
@@ -174,6 +182,10 @@ interface StoreState {
   ) => Promise<TreeMap>;
   deleteMap: (mapId: string) => Promise<void>;
   importMap: (payload: ImportMapPayload) => Promise<TreeMap>;
+  /** C-18 TXT 大纲导入（DB 真源） */
+  importText: (payload: ImportTextPayload) => Promise<TreeMap>;
+  /** C-19 用 TXT 大纲整体替换当前地图结构（仅 DB 真源） */
+  updateOutline: (mapId: string, payload: ImportTextPayload) => Promise<TreeMap>;
 
   // —— 节点 CRUD ——
   addNode: (parentId: string, name: string) => Promise<TreeNode>;
@@ -408,6 +420,27 @@ export const useAppStore = create<StoreState>((set, get) => {
         maps: s.maps.some((m) => m.id === map.id) ? s.maps : [...s.maps, map],
       }));
       logOp(`导入知识地图：${map.title}`);
+      return map;
+    },
+
+    importText: async (payload) => {
+      const { data } = await mindmapApi.importText(payload);
+      const map = withCounts(data);
+      set((s) => ({
+        maps: s.maps.some((m) => m.id === map.id) ? s.maps : [...s.maps, map],
+      }));
+      logOp(`导入知识地图（TXT）：${map.title}`);
+      return map;
+    },
+
+    updateOutline: async (mapId, payload) => {
+      const { data } = await mindmapApi.updateOutline(mapId, payload);
+      const map = withCounts(data);
+      // 整树替换：直接覆盖缓存并标记已加载，避免再次拉取
+      set((s) => ({
+        maps: s.maps.map((m) => (m.id === map.id ? { ...map, loaded: true } : m)),
+      }));
+      logOp(`大纲编辑保存：${map.title}`);
       return map;
     },
 

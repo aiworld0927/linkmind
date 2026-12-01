@@ -4,7 +4,7 @@ B-1/B-2 为存量接口：字段名沿用前端 camelCase（hasChildren/mdCount/
 评审 P4 过渡兼容）；F-3 与截断补充字段为 snake_case（P11）。
 """
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict
 from pydantic.alias_generators import to_camel
 
 
@@ -21,6 +21,8 @@ class FsDirListingOut(BaseModel):
     model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True)
 
     root_name: str
+    # 当前浏览根目录的服务器绝对路径（默认 KNOWLEDGE_ROOT，可切换为其他目录）
+    root: str = ""
     path: str
     name: str
     parent: str | None
@@ -46,8 +48,14 @@ class FsTreeNodeOut(BaseModel):
 
 
 class DocContentOut(BaseModel):
-    """F-3 读取文档全文。"""
+    """F-3 读取文档全文（fs 模式笔记页按需读盘）。"""
 
     path: str
     name: str
     content: str
+
+
+class DocWriteIn(BaseModel):
+    """PUT /docs/write 请求体。"""
+
+    content: str = Field(default="", description="要写入的 Markdown 正文")

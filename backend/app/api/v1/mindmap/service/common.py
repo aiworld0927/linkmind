@@ -121,15 +121,34 @@ def build_map_out(
     nodes: list[NodeModel],
     props: list[PropModel],
     repo_name: str | None,
+    mode: str | None = None,
+    fs_path: str | None = None,
+    tree_unavailable: bool = False,
 ) -> MapOut:
-    """把扁平节点/属性行组装为 TreeMap 结构。"""
-    children_by_parent: dict[uuid.UUID | None, list[NodeModel]] = {}
-    for node in nodes:
-        children_by_parent.setdefault(node.parent_id, []).append(node)
-    # 查询已按 sort_order 排序，同级保持稳定顺序
-    props_by_node: dict[uuid.UUID | None, list[PropModel]] = {}
-    for prop in props:
-        props_by_node.setdefault(prop.node_id, []).append(prop)
+    """把扁平节点/属性行组装为 TreeMap 结构。
+
+    双模式（0002_maps_mode）：
+      mode='db'（默认）：nodes/props 为 DB 查询结果
+      mode='fs'         ：nodes/props 由 fs.tree 递归构造（调用方直接传 TreeNodeOut 列表）
+    当 tree_unavailable=True 时，返回空 nodes/props 但保留元信息，
+    供前端渲染"⚠️ 磁盘目录已丢失"红 banner。
+    """
+    if not tree_unavailable and mode != "fs":
+        children_by_parent: dict[uuid.UUID | None, list[NodeModel]] = {}
+        for node in nodes:
+            children_by_parent.setdefault(node.parent_id, []).append(node)
+        props_by_node: dict[uuid.UUID | None, list[PropModel]] = {}
+        for prop in props:
+            props_by_node.setdefault(prop.node_id, []).append(prop)
+        tree_nodes = [
+            _node_out(node, children_by_parent, props_by_node)
+            for node in children_by_parent.get(None, [])
+        ]
+        root_props = [prop_out(p) for p in props_by_node.get(None, [])]
+    else:
+        # fs 模式或 tree_unavailable：调用方传空列表（或已构造好的 TreeNodeOut 列表）
+        tree_nodes = []
+        root_props = []
 
     repo_ref = None
     if map_row.repo_id is not None:
@@ -139,12 +158,12 @@ def build_map_out(
         id=str(map_row.id),
         title=map_row.title,
         desc=map_row.desc,
-        props=[prop_out(p) for p in props_by_node.get(None, [])],
-        nodes=[
-            _node_out(node, children_by_parent, props_by_node)
-            for node in children_by_parent.get(None, [])
-        ],
+        props=root_props,
+        nodes=tree_nodes,
         repo=repo_ref,
+        mode=mode or map_row.mode or "fs",
+        fs_path=fs_path if fs_path is not None else map_row.fs_path,
+        tree_unavailable=tree_unavailable,
     )
 
 
@@ -169,18 +188,25 @@ async def insert_prop(
     prop: TreeNodePropIn,
     used_prop_ids: set[uuid.UUID],
 ) -> None:
-    """插入属性；保留前端传入 prop_id，冲突时重新生成。"""
+    """插入属性；保留前端传入 prop_id，冲突时重新生成。
+
+    注意：prop.note 可能为 None（fs 模式下 note 不写 DB，正文落磁盘）。
+    此时 note_content='' / note_tags=[] / note_remark=''。
+    """
     prop_id = prop.prop_id
     if prop_id is None or prop_id in used_prop_ids:
         prop_id = uuid.uuid4()
     used_prop_ids.add(prop_id)
+    note_c = prop.note.c if prop.note is not None else ""
+    note_tags = list(prop.note.t) if prop.note is not None else []
+    note_remark = (prop.note.r or "") if prop.note is not None else ""
     await repo.create_prop(
         map_id=map_id,
         node_id=node_id,
         label=clean_name(prop.label)[:30],
-        note_content=prop.note.c or "",
-        note_tags=list(prop.note.t or []),
-        note_remark=(prop.note.r or "")[:60],
+        note_content=note_c,
+        note_tags=note_tags,
+        note_remark=note_remark[:60],
         doc=bool(prop.doc),
         doc_path=prop.path,
         prop_id=prop_id,

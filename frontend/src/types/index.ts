@@ -37,6 +37,12 @@ export interface TreeMap {
   prop_count?: number;
   /** 是否已从服务端加载整棵树；false 表示仅有列表摘要 */
   loaded?: boolean;
+  /** 数据源模式：fs=磁盘真源（节点树来自磁盘扫描）/ db=DB 真源 */
+  mode?: 'fs' | 'db';
+  /** fs 模式下绑定的磁盘目录（相对 KNOWLEDGE_ROOT） */
+  fs_path?: string | null;
+  /** fs 模式下磁盘目录已丢失（后端返回 404 时的降级标记） */
+  tree_unavailable?: boolean;
 }
 
 export interface NodeViewModel {

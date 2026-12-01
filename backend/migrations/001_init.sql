@@ -10,8 +10,9 @@
 --   - 生产/持续迭代环境仍以 `alembic upgrade head` 为准；
 --   - 本脚本仅创建当前实际使用的 5 张表，不含历史设计中的未实现表；
 --   - 全部语句幂等，可重复执行（不会删除已有数据）；
---   - 脚本末尾会写入 alembic_version = '0001_baseline'，使“SQL 初始化”与
---     Alembic 基线状态对齐，避免后端容器启动时 `alembic upgrade head` 重复建表报错。
+--   - 脚本末尾会写入 alembic_version = '0002_maps_mode'（等价于 0001+0002），
+--     使“SQL 初始化”与 Alembic 最新版本对齐，避免后端容器启动时
+--     `alembic upgrade head` 重复建表/加列报错。
 -- ============================================================================
 
 BEGIN;
@@ -56,9 +57,16 @@ CREATE TABLE IF NOT EXISTS maps (
     title       varchar(30) NOT NULL,
     "desc"      varchar(80) NOT NULL DEFAULT '',
     repo_id     uuid,
+    -- 双模式（与 Alembic 0002_maps_mode 对齐）：
+    --   fs = 磁盘真源：只注册目录，title 强制等于目录名，nodes/props 不写入
+    --   db = DB 真源  ：nodes/props 为事实来源
+    mode        varchar(8) NOT NULL DEFAULT 'fs',
+    fs_path     varchar(1024),
+    sync_at     timestamptz,
     created_at  timestamptz NOT NULL DEFAULT now(),
     updated_at  timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT uq_maps_title UNIQUE (title),
+    CONSTRAINT ck_maps_mode CHECK (mode IN ('fs', 'db')),
     CONSTRAINT fk_maps_repo_id_git_repos
         FOREIGN KEY (repo_id) REFERENCES git_repos (id) ON DELETE SET NULL
 );
@@ -111,14 +119,16 @@ CREATE INDEX IF NOT EXISTS ix_props_map_node ON props (map_id, node_id);
 
 -- ----------------------------------------------------------------------------
 -- 6. Alembic 版本标记（版本表结构与 Alembic 默认一致）
---    写入基线版本后，`alembic upgrade head` 为空操作，避免重复建表；
---    `alembic check` 也可基于 0001_baseline 正常比对模型漂移。
+--    表结构已含 0001_baseline + 0002_maps_mode，故写入最新版本号：
+--    `alembic upgrade head` 为空操作，避免重复建表/加列；
+--    `alembic check` 也可基于 0002_maps_mode 正常比对模型漂移。
 -- ----------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS alembic_version (
     version_num varchar(32) NOT NULL,
     CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)
 );
-INSERT INTO alembic_version (version_num) VALUES ('0001_baseline')
+DELETE FROM alembic_version WHERE version_num IN ('0001_baseline');
+INSERT INTO alembic_version (version_num) VALUES ('0002_maps_mode')
 ON CONFLICT (version_num) DO NOTHING;
 
 COMMIT;
@@ -126,5 +136,7 @@ COMMIT;
 -- ----------------------------------------------------------------------------
 -- 可选：写入一张示例地图（与 backend/app/db/seed.py 等价）
 -- 生产环境请勿执行，或执行前确认 maps 为空。
+-- 注意：种子地图是“DB 真源”地图，必须显式写 mode='db'，
+--       否则会落到 fs 模式默认值但没有 fs_path（脑图无法定位磁盘目录）。
 -- ----------------------------------------------------------------------------
--- INSERT INTO maps (title, "desc") VALUES ('示例知识地图', '种子数据，可删除');
+-- INSERT INTO maps (title, "desc", mode) VALUES ('示例知识地图', '种子数据，可删除', 'db');

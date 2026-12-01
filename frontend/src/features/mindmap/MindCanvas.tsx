@@ -6,9 +6,19 @@ import { PALETTE } from '@/config/maps';
 import type { NodeViewModel } from '@/types';
 
 /**
- * 原型 MindCanvas：SVG 递归自动布局 + 拖拽平移 + 滚轮缩放 + 搜索高亮 + 右键菜单 + 折叠圆点。
+ * 原型 MindCanvas：SVG 递归自动布局 + 拖拽平移 + 滚轮缩放 + 搜索高亮 + 右键菜单 + 折叠开关。
  * 不直接调 DOM，全部通过 zustand store 与 React state 驱动。
+ *
+ * 展开/收起状态可视化（本文件）：
+ *   - 节点右侧圆形按钮：展开态白底「−」，收起态实心彩底「+」；
+ *   - 收起时按钮右上角挂橙色数字徽标，显示被隐藏的后代节点数；
+ *   - 收起节点外加一圈橙色虚线框，一眼可辨。
  */
+
+/** 统计某节点的全部后代数量（用于收起态隐藏数量徽标） */
+function countDescendants(node: NodeViewModel): number {
+  return node.kids.reduce((sum, kid) => sum + 1 + countDescendants(kid), 0);
+}
 export function MindCanvas(): JSX.Element {
   const stageRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
@@ -242,6 +252,7 @@ export function MindCanvas(): JSX.Element {
 
     const dotVisible = n.kids.length > 0;
     const isCollapsed = collapsed.has(n.id);
+    const hiddenCount = isCollapsed ? countDescendants(n) : 0;
 
     nodes.push(
       <g
@@ -271,6 +282,16 @@ export function MindCanvas(): JSX.Element {
             rx={(n.d <= 1 ? 9 : 7) + 4}
           />
         )}
+        {isCollapsed && (
+          <rect
+            className="collapsed-ring"
+            x={-4}
+            y={-4}
+            width={n.w + 8}
+            height={n.h + 8}
+            rx={(n.d <= 1 ? 9 : 7) + 3}
+          />
+        )}
         <rect
           width={n.w}
           height={n.h}
@@ -282,29 +303,57 @@ export function MindCanvas(): JSX.Element {
         />
         {textEls}
         {dotVisible && (
-          <>
+          <g
+            className={`nt-toggle ${isCollapsed ? 'collapsed' : 'expanded'}`}
+            transform={`translate(${n.w - 1},${n.h / 2})`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (draggedRef.current) return;
+              selectNode(n.id);
+              toggleCollapse(n.id);
+            }}
+          >
+            <title>
+              {isCollapsed
+                ? `展开（隐藏 ${hiddenCount} 个后代节点）`
+                : `收起 ${countDescendants(n)} 个后代节点`}
+            </title>
             <circle
-              cx={n.w - 11}
-              cy={n.h / 2}
-              r={isCollapsed ? 4.5 : 3}
-              fill={isCollapsed ? '#f59e0b' : '#cbd5e1'}
+              className="tgl-bg"
+              r={9.5}
+              fill={isCollapsed ? color : '#ffffff'}
+              stroke={isCollapsed ? color : '#cbd5e1'}
+              strokeWidth={1.5}
             />
-            <circle
-              cx={n.w - 11}
-              cy={n.h / 2}
-              r={11}
-              fill="#fff"
-              fillOpacity={0}
-              pointerEvents="all"
-              style={{ cursor: 'pointer' }}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (draggedRef.current) return;
-                selectNode(n.id);
-                toggleCollapse(n.id);
-              }}
-            />
-          </>
+            <text
+              className="tgl-ic"
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize="12"
+              fontWeight="700"
+              fill={isCollapsed ? '#ffffff' : '#64748b'}
+            >
+              {isCollapsed ? '+' : '−'}
+            </text>
+            {isCollapsed && hiddenCount > 0 && (
+              <g transform="translate(10,-10)" pointerEvents="none">
+                <g className="tgl-badge">
+                  <circle r={7.5} fill="#f59e0b" stroke="#ffffff" strokeWidth={1.5} />
+                  <text
+                    textAnchor="middle"
+                    dominantBaseline="central"
+                    fontSize="9"
+                    fontWeight="700"
+                    fill="#ffffff"
+                  >
+                    {hiddenCount > 99 ? '99+' : hiddenCount}
+                  </text>
+                </g>
+              </g>
+            )}
+            {/* 扩大点击热区 */}
+            <circle r={14} fill="transparent" pointerEvents="all" style={{ cursor: 'pointer' }} />
+          </g>
         )}
       </g>,
     );

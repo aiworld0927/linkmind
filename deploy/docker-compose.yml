@@ -71,6 +71,8 @@ services:
       - NEO4J_PASSWORD=password
       - DATABASE_URL=postgresql+asyncpg://${POSTGRES_USER:-linkmind}:${POSTGRES_PASSWORD:-linkmind}@postgres:5432/${POSTGRES_DB:-linkmind}
       - KNOWLEDGE_ROOT=/app/knowledge
+      # 目录浏览白名单（逗号分隔绝对路径）；为空=不限制（允许导入弹窗选择任意已挂载目录）
+      - FS_BROWSE_ROOTS=${FS_BROWSE_ROOTS:-}
       # ---- 鉴权与跨域（容器内不读取 backend/.env，必须由 compose 注入）----
       - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
       - JWT_ALGORITHM=${JWT_ALGORITHM:-HS256}
@@ -87,6 +89,7 @@ services:
     volumes:
       # 知识仓库根目录需可写（真实 Git 提交/合并）
       - ${KNOWLEDGE_HOST_PATH:-../docs/示例知识库}:/app/knowledge
+      - /coding/aipaas/docs:/app/aipaas
     depends_on:
       neo4j:
         condition: service_healthy

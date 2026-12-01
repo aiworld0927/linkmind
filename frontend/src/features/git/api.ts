@@ -81,7 +81,10 @@ export const gitApi = {
     );
   },
 
-  async listDirs(path: string): Promise<ApiResult<FsDirListing>> {
-    return request<FsDirListing>(`/fs/dirs?path=${encodeURIComponent(path)}`);
+  /** B-1 目录浏览；root 为服务器绝对路径时以该目录作为浏览根（缺省 KNOWLEDGE_ROOT） */
+  async listDirs(path: string, root?: string): Promise<ApiResult<FsDirListing>> {
+    const qs = new URLSearchParams({ path });
+    if (root) qs.set('root', root);
+    return request<FsDirListing>(`/fs/dirs?${qs.toString()}`);
   },
 };

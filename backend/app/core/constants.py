@@ -14,3 +14,9 @@ class ErrorCode(IntEnum):
 
 # 前端虚拟根节点约定（types/index.ts L60）：不落库，等价于地图标题 / 地图级属性
 NODE_ROOT_ID = "ROOT"
+
+# fs 模式（磁盘真源）合成 id 前缀：node id = FS_DIR_PREFIX + 相对路径
+# 因为 fs 模式没有 DB 主键，节点/属性都按磁盘路径定位
+FS_DIR_PREFIX = "fs-dir-"
+FS_NODE_PREFIX = "fs-node-"
+FS_DOC_PREFIX = "fs-doc-"

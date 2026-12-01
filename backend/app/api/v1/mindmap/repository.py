@@ -1,8 +1,9 @@
 """知识地图聚合域数据访问（全部 AsyncSession + SQLAlchemy 2.0 风格）。"""
 
 import uuid
+from datetime import datetime
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.git.models import GitRepoModel
@@ -43,21 +44,60 @@ class MindmapRepository:
         return {row[0]: int(row[1]) for row in result.all()}
 
     async def create_map(
-        self, *, title: str, desc: str, repo_id: uuid.UUID | None = None
+        self,
+        *,
+        title: str,
+        desc: str,
+        mode: str = "fs",
+        fs_path: str | None = None,
+        repo_id: uuid.UUID | None = None,
     ) -> MapModel:
-        row = MapModel(title=title, desc=desc, repo_id=repo_id)
+        """创建地图。mode='fs' 时必须同时传 fs_path；mode='db' 时 fs_path 可选但推荐传。"""
+        row = MapModel(title=title, desc=desc, repo_id=repo_id, mode=mode, fs_path=fs_path)
         self.session.add(row)
         await self.session.flush()
         return row
 
+    async def update_map(
+        self,
+        map_id: uuid.UUID,
+        *,
+        title: str | None = None,
+        desc: str | None = None,
+        mode: str | None = None,
+        fs_path: str | None = None,
+        sync_at: datetime | None = None,
+    ) -> MapModel:
+        """更新地图元信息（用于 C-3 常规修改、C-16/C-17 模式切换）。"""
+        stmt = update(MapModel).where(MapModel.id == map_id)
+        if title is not None:
+            stmt = stmt.values(title=title)
+        if desc is not None:
+            stmt = stmt.values(desc=desc)
+        if mode is not None:
+            stmt = stmt.values(mode=mode)
+        if fs_path is not None:
+            stmt = stmt.values(fs_path=fs_path)
+        if sync_at is not None:
+            stmt = stmt.values(sync_at=sync_at)
+        await self.session.execute(stmt)
+        return await self.session.get(MapModel, map_id)  # type: ignore[return-value]
+
     async def delete_map(self, map_id: uuid.UUID) -> None:
         await self.session.execute(delete(MapModel).where(MapModel.id == map_id))
+
+    async def purge_nodes_and_props(self, map_id: uuid.UUID) -> None:
+        """清理旧 DB 树（mode 切换 / 覆盖磁盘前调用）。"""
+        # nodes 有 FK CASCADE 到 props，删 nodes 会连带删 props；删 maps 同理。
+        # 这里删 nodes 即可（props CASCADE），保持显式、可读。
+        await self.session.execute(delete(NodeModel).where(NodeModel.map_id == map_id))
+        await self.session.execute(delete(PropModel).where(PropModel.map_id == map_id))
 
     # ------------------------------------------------------------- git repo ref
     async def get_git_repo(self, repo_id: uuid.UUID) -> GitRepoModel | None:
         return await self.session.get(GitRepoModel, repo_id)
 
-    # ------------------------------------------------------------- nodes
+    # ------------------------------------------------------------- nodes（保留，db 模式用）
     async def list_nodes(self, map_id: uuid.UUID) -> list[NodeModel]:
         result = await self.session.execute(
             select(NodeModel)
@@ -134,7 +174,7 @@ class MindmapRepository:
         """整树重建用：删除全部节点（props 由 FK CASCADE 级联删除）。"""
         await self.session.execute(delete(NodeModel).where(NodeModel.map_id == map_id))
 
-    # ------------------------------------------------------------- props
+    # ------------------------------------------------------------- props（保留，db 模式用）
     async def list_props(self, map_id: uuid.UUID) -> list[PropModel]:
         result = await self.session.execute(
             select(PropModel)

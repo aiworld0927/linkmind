@@ -1,24 +1,25 @@
-"""模块 C：知识地图业务逻辑。"""
+"""模块 F：文档内容编辑模式路由（F-1/F-2 + 新增 PUT /docs/write）。"""
 
-import uuid
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.fs.service import directory_tree
-from app.api.v1.mindmap.repository import MindmapRepository
-from app.api.v1.mindmap.schemas.maps import (
-    MapCreateIn,
-    MapExportOut,
-    MapImportIn,
-    MapOut,
-    MapSummaryOut,
-    MapUpdateIn,
-    NotePayloadIn,
-    TreeNodeIn,
-    TreeNodePropIn,
-    TreeSaveIn,
+from app.api.v1.fs.service import (
+    MAX_IMPORT_MD,
+    backup_db_to_json,
+    backup_fs_tree,
+    count_md_in_tree,
+    directory_tree,
+    doc_content,
+    mkdir,
+    mvdir,
+    rmdir,
+    rm_file,
+    touch_md,
+    write_doc_content,
 )
+from app.api.v1.mindmap.repository import MindmapRepository
 from app.api.v1.mindmap.service.common import (
     build_map_out,
     clean_name,
@@ -27,8 +28,19 @@ from app.api.v1.mindmap.service.common import (
     require_map,
     validate_tree_nodes,
 )
-from app.core.exceptions import BadRequestError, NotFoundError
-from app.core.pagination import Page
+from app.api.v1.mindmap.schemas.maps import (
+    MapExportOut,
+    MapImportIn,
+    MapOut,
+    MapSummaryOut,
+    TreeNodeIn,
+    TreeNodePropIn,
+)
+from app.api.v1.mindmap.schemas.nodes import NodeCreateIn
+from app.api.v1.mindmap.schemas.props import PropCreateIn, PropUpdateIn
+from app.api.v1.mindmap.schemas.notes import NoteUpdateIn
+from app.core.config import settings
+from app.core.exceptions import BadRequestError, InternalError, NotFoundError
 
 
 class MapsService:
@@ -36,13 +48,92 @@ class MapsService:
         self.session = session
         self.repo = MindmapRepository(session)
 
-    # ------------------------------------------------------------- C-1
-    async def list_maps(self, keyword: str | None, page: int, page_size: int) -> Page[MapSummaryOut]:
+    # ========================================================= 通用工具
+
+    async def _counts(self) -> tuple[dict, dict]:
+        import asyncio
+
+        node_counts, prop_counts = await asyncio.gather(
+            self.repo.node_counts(), self.repo.prop_counts()
+        )
+        return node_counts, prop_counts
+
+    async def _fs_node_count(self, fs_path: str) -> int:
+        """fs 模式下按目录层级数统计节点数（用于 C-1 MapSummaryOut.node_count）。"""
+        try:
+            tree = await directory_tree(fs_path or "")
+        except NotFoundError:
+            return 0
+        count = 1  # 根目录算一个
+        for child in tree.children or []:
+            count += self._fs_node_count_recursive(child)
+        return count
+
+    def _fs_node_count_recursive(self, node) -> int:
+        count = 1
+        for child in node.children or []:
+            count += self._fs_node_count_recursive(child)
+        return count
+
+    async def _fs_prop_count(self, fs_path: str) -> int:
+        """fs 模式下按目录里的 md 文件数统计属性数（用于 prop_count）。"""
+        try:
+            tree = await directory_tree(fs_path or "")
+        except NotFoundError:
+            return 0
+        return count_md_in_tree(tree)
+
+    async def _sync_title_from_fs(self, map_row) -> None:
+        """检测 fs 模式下目录名是否漂移（外部手工改名），漂移则同步 title。"""
+        if map_row.mode != "fs" or not map_row.fs_path:
+            return
+        try:
+            tree = await directory_tree(map_row.fs_path)
+        except NotFoundError:
+            return
+        if tree.name != map_row.title:
+            await self.repo.update_map(
+                map_row.id, title=tree.name, sync_at=self._now()
+            )
+
+    def _now(self):
+        from datetime import datetime, timezone
+        return datetime.now(timezone.utc)
+
+    # ========================================================= C-1 地图列表
+
+    async def list_maps(
+        self, keyword: str | None, page: int, page_size: int
+    ):
+        from app.core.pagination import Page
+
         rows = await self.repo.list_maps(keyword.strip() if keyword else None)
         total = len(rows)
-        node_counts, prop_counts = await self._counts()
+        node_counts_db, prop_counts_db = await self._counts()
+
+        # fs 模式需要懒扫磁盘统计（不阻塞列表）——fs_path 丢失给 0
+        import asyncio
+
+        async def _fs_stats(r):
+            if r.mode != "fs":
+                return 0, 0
+            # fs_path 为空 → 无磁盘目录可扫，直接 0（兼容历史数据，另见迁移 0003）
+            if not (r.fs_path or "").strip():
+                return 0, 0
+            try:
+                nc = await self._fs_node_count(r.fs_path)
+                pc = await self._fs_prop_count(r.fs_path)
+                return nc, pc
+            except Exception:
+                return 0, 0
+
+        stats = await asyncio.gather(*[_fs_stats(r) for r in rows])
+
         items: list[MapSummaryOut] = []
-        for row in rows:
+        for row, (nc, pc) in zip(rows, stats):
+            if row.mode == "db":
+                nc = node_counts_db.get(row.id, 0)
+                pc = prop_counts_db.get(row.id, 0)
             repo_ref = None
             if row.repo_id is not None:
                 git_repo = await self.repo.get_git_repo(row.repo_id)
@@ -56,71 +147,160 @@ class MapsService:
                     id=str(row.id),
                     title=row.title,
                     desc=row.desc,
-                    node_count=node_counts.get(row.id, 0),
-                    prop_count=prop_counts.get(row.id, 0),
+                    node_count=nc,
+                    prop_count=pc,
                     repo=repo_ref,
+                    mode=row.mode,
+                    fs_path=row.fs_path,
                 )
             )
         offset = (page - 1) * page_size
         return Page(total=total, items=items[offset : offset + page_size])
 
-    async def _counts(self) -> tuple[dict, dict]:
-        import asyncio
+    # ========================================================= C-2 创建 DB 模式地图
 
-        node_counts, prop_counts = await asyncio.gather(
-            self.repo.node_counts(), self.repo.prop_counts()
-        )
-        return node_counts, prop_counts
+    async def create_map(self, payload) -> MapOut:
+        """DB 模式新建地图（HomePage 「新建 DB 地图」按钮入口）。
 
-    # ------------------------------------------------------------- C-2
-    async def create_map(self, payload: MapCreateIn) -> MapOut:
+        fs 模式地图请走 POST /maps/import（mode='fs'）。
+        """
         title = clean_name(payload.title)
         if await self.repo.get_map_by_title(title):
             raise BadRequestError("地图名称已存在")
-        row = await self.repo.create_map(title=title, desc=payload.desc or "")
+        row = await self.repo.create_map(
+            title=title,
+            desc=payload.desc or "",
+            mode="db",
+            fs_path=None,  # 纯 DB 模式地图没有强制 fs_path（覆盖磁盘前 C-16 会补绑定）
+        )
         await self.session.commit()
         return await self.get_tree(row.id)
 
-    # ------------------------------------------------------------- C-3
-    async def update_map(self, map_id: uuid.UUID, payload: MapUpdateIn) -> MapOut:
+    # ========================================================= C-3 更新地图元信息
+
+    async def update_map(self, map_id, payload) -> MapOut:
         map_row = await require_map(self.repo, map_id)
+
         if payload.title is not None:
+            if map_row.mode == "fs":
+                # fs 模式 title 强制 = 目录名（后端强校验）
+                raise BadRequestError(
+                    "fs 模式 title 由磁盘目录名决定，不可手动修改"
+                )
             title = clean_name(payload.title)
             existing = await self.repo.get_map_by_title(title)
             if existing is not None and existing.id != map_row.id:
                 raise BadRequestError("地图名称已存在")
-            map_row.title = title
+            await self.repo.update_map(map_id, title=title)
         if payload.desc is not None:
-            map_row.desc = payload.desc
-        if payload.repo is not None:
+            await self.repo.update_map(map_id, desc=payload.desc)
+        if map_row.repo_id is None and getattr(payload, "repo", None) is not None:
+            # 可选：绑定 Git 仓库（现有 repo_id 字段）
             git_repo = await self.repo.get_git_repo(payload.repo.id)
             if git_repo is None:
                 raise NotFoundError("知识仓库不存在")
-            map_row.repo_id = git_repo.id
-        await self.session.commit()
-        return await self.get_tree(map_row.id)
+            await self.repo.update_map(map_id, repo_id=git_repo.id)
 
-    # ------------------------------------------------------------- C-4
-    async def delete_map(self, map_id: uuid.UUID) -> None:
+        await self.session.commit()
+        return await self.get_tree(map_id)
+
+    # ========================================================= C-4 删除地图
+
+    async def delete_map(self, map_id) -> None:
+        """删除地图。fs 模式下不碰磁盘目录（只移除注册）。"""
         await require_map(self.repo, map_id)
         await self.repo.delete_map(map_id)
         await self.session.commit()
 
-    # ------------------------------------------------------------- C-5
-    async def get_tree(self, map_id: uuid.UUID) -> MapOut:
-        map_row = await require_map(self.repo, map_id)
-        nodes = await self.repo.list_nodes(map_row.id)
-        props = await self.repo.list_props(map_row.id)
-        repo_name = None
-        if map_row.repo_id is not None:
-            git_repo = await self.repo.get_git_repo(map_row.repo_id)
-            repo_name = git_repo.name if git_repo else None
-        return build_map_out(map_row, nodes, props, repo_name)
+    # ========================================================= C-5 / C-6 脑图树读写
 
-    # ------------------------------------------------------------- C-6
-    async def save_tree(self, map_id: uuid.UUID, payload: TreeSaveIn) -> MapOut:
-        """整树批量同步：重建全部节点（地图级属性保持不变）。"""
+    async def get_tree(self, map_id) -> MapOut:
+        """按 map.mode 分发：fs → 扫磁盘；db → 查 DB。"""
         map_row = await require_map(self.repo, map_id)
+
+        if map_row.mode == "fs":
+            # 0) 安全护栏：fs 模式必须绑定磁盘目录。
+            #    fs_path 为空说明是历史地图被默认值误标为 fs（见迁移 0003），
+            #    此时绝不能回退去扫描 KNOWLEDGE_ROOT 根目录（会把整个知识库当成这张地图）。
+            if not (map_row.fs_path or "").strip():
+                return build_map_out(
+                    map_row,
+                    [],
+                    [],
+                    repo_name=None,
+                    mode="fs",
+                    fs_path=map_row.fs_path,
+                    tree_unavailable=True,
+                )
+
+            # 1) 目录丢失检测
+            try:
+                fs_tree = await directory_tree(map_row.fs_path)
+            except NotFoundError:
+                # 目录不存在 → 返回特殊结构让前端展示红 banner
+                return build_map_out(
+                    map_row,
+                    [],
+                    [],
+                    repo_name=None,
+                    mode="fs",
+                    fs_path=map_row.fs_path,
+                    tree_unavailable=True,
+                )
+
+            # 2) 目录名漂移同步
+            if fs_tree.name != map_row.title:
+                await self.repo.update_map(map_row.id, title=fs_tree.name, sync_at=self._now())
+                await self.session.commit()
+                map_row.title = fs_tree.name
+
+            # 3) fs 递归 → TreeNodeOut 列表（手工构造 MapOut，不走 build_map_out）
+            tree_node = _fs_tree_to_treenode(fs_tree)
+            children_out = [_fs_dict_to_treenode_out(tree_node)]
+
+            repo_ref = None
+            if map_row.repo_id is not None:
+                from app.api.v1.mindmap.schemas.maps import RepoRefOut
+                repo_ref = RepoRefOut(
+                    id=str(map_row.repo_id),
+                    name=(await self.repo.get_git_repo(map_row.repo_id)).name or "",
+                ) if await self.repo.get_git_repo(map_row.repo_id) else RepoRefOut(
+                    id=str(map_row.repo_id), name=""
+                )
+
+            from app.api.v1.mindmap.schemas.maps import MapOut
+            return MapOut(
+                id=str(map_row.id),
+                title=map_row.title,
+                desc=map_row.desc,
+                props=[],  # fs 模式根目录属性 = md 文件已挂在第一个子节点上
+                nodes=children_out,
+                repo=repo_ref,
+                mode="fs",
+                fs_path=map_row.fs_path,
+                tree_unavailable=False,
+            )
+
+        else:  # db
+            nodes = await self.repo.list_nodes(map_row.id)
+            props = await self.repo.list_props(map_row.id)
+            repo_name = None
+            if map_row.repo_id is not None:
+                git_repo = await self.repo.get_git_repo(map_row.repo_id)
+                repo_name = git_repo.name if git_repo else None
+            return build_map_out(
+                map_row, nodes, props, repo_name, mode="db", fs_path=map_row.fs_path
+            )
+
+    async def save_tree(self, map_id, payload) -> MapOut:
+        """C-6 整树批量保存（仅 db 模式）。fs 模式下节点增删改直接操作磁盘。"""
+        map_row = await require_map(self.repo, map_id)
+        if map_row.mode == "fs":
+            raise BadRequestError(
+                "fs 模式不支持整树保存，请使用节点 CRUD 接口直接操作磁盘"
+            )
+        from app.api.v1.mindmap.service.common import validate_tree_nodes
+
         validate_tree_nodes(payload.nodes)
         await self.repo.delete_nodes_by_map(map_row.id)
         await insert_tree(
@@ -133,66 +313,349 @@ class MapsService:
         await self.session.commit()
         return await self.get_tree(map_row.id)
 
-    # ------------------------------------------------------------- C-7
-    async def import_map(self, payload: MapImportIn) -> MapOut:
-        if payload.nodes is not None:
-            # 直接提交转换后的 TreeMap
-            title = clean_name(payload.title or "")
-            tree_nodes = payload.nodes
-            map_props = payload.props or []
-            repo_id = payload.repo_id
-            if repo_id is not None and await self.repo.get_git_repo(repo_id) is None:
+    # ========================================================= C-7 导入地图
+
+    async def import_map(
+        self,
+        payload: MapImportIn,
+        force: bool = False,
+        mode: str | None = None,
+    ) -> MapOut:
+        """创建地图。
+
+        fs 模式：只写 maps 根注册（title=目录名, mode='fs', fs_path），
+                 不写 nodes/props；脑图打开时懒扫磁盘。
+        db 模式：扫目录 → 全落 DB（现有 insert_tree/insert_prop 逻辑）。
+
+        mode 取值优先：函数参数 > payload.mode（payload 字段用于前端传递）。
+        """
+        actual_mode = mode or payload.mode or "fs"
+        # ---- fs 模式前置校验 ----
+        if actual_mode == "fs":
+            path = (payload.path or "").strip()
+            if not path:
+                raise BadRequestError(
+                    "fs 模式必须提供 fs_path（相对 KNOWLEDGE_ROOT 的路径或服务器绝对路径）"
+                )
+
+            # 1) 先扫一次 md 总数，超阈值提示
+            try:
+                fs_tree = await directory_tree(path)
+            except NotFoundError as exc:
+                raise BadRequestError(f"目录不存在：{exc}") from exc
+
+            md_total = count_md_in_tree(fs_tree)
+            if md_total > MAX_IMPORT_MD and not force:
+                raise BadRequestError(
+                    f"目录含 {md_total} 个 md 文件，建议拆分或传 ?force=1 强制导入"
+                )
+
+            # 2) title 强制 = 磁盘目录名（后端强校验）
+            from pathlib import Path as _P
+
+            expected_title = (_P(path).name or fs_tree.name)[:30]
+            if not expected_title:
+                raise BadRequestError("不能把文件系统根目录注册为知识地图")
+            user_title = (payload.title or "").strip()[:30]
+            if user_title and user_title != expected_title:
+                raise BadRequestError(
+                    f"fs 模式 title 必须等于磁盘目录名 '{expected_title}'（当前 '{user_title}'）"
+                )
+            final_title = expected_title
+
+            # 3) 重名检测（目录已注册为地图 = 不可重复导入）
+            existing = await self.repo.get_map_by_title(final_title)
+            if existing:
+                raise BadRequestError(
+                    f"目录已注册为知识地图 '{final_title}'，无法重复导入。如需重新注册，请先删除旧地图。"
+                )
+
+            # 4) 写 maps 根注册（不写 nodes/props！）
+            map_row = await self.repo.create_map(
+                title=final_title,
+                desc=payload.desc or "",
+                mode="fs",
+                fs_path=path,
+            )
+            await self.session.commit()
+            return await self.get_tree(map_row.id)
+
+        # ---- db 模式（现有逻辑，落 DB 树）----
+        repo_row = None
+        if payload.repo_id is not None:
+            repo_row = await self.repo.get_git_repo(payload.repo_id)
+            if repo_row is None:
                 raise NotFoundError("知识仓库不存在")
+
+        if payload.nodes is not None:
+            title = clean_name(payload.title or "")[:30]
+            tree_nodes = payload.nodes
         else:
-            # 目录导入：path（可选绑定 repo_id），后端扫描知识树
-            repo_row = None
-            if payload.repo_id is not None:
-                repo_row = await self.repo.get_git_repo(payload.repo_id)
-                if repo_row is None:
-                    raise NotFoundError("知识仓库不存在")
             fs_tree = await directory_tree(payload.path or "")
             tree_nodes = [_tree_node_from_fs(fs_tree)]
-            map_props = []
-            repo_id = payload.repo_id
-            title = payload.title or _title_from_path(
-                payload.path or "", repo_row.name if repo_row else ""
-            )
+            from pathlib import Path as _P
 
-        title = title[:30]
+            title = (
+                clean_name(payload.title or "")
+                or _P(payload.path or "").name
+                or (repo_row.name if repo_row else "导入地图")
+            )[:30]
+
         if await self.repo.get_map_by_title(title):
             raise BadRequestError("已存在同名地图，不能重复导入")
-        map_row = await self.repo.create_map(title=title, desc=payload.desc or "", repo_id=repo_id)
-        used_prop_ids: set[uuid.UUID] = set()
-        for prop in map_props:
-            await insert_prop(self.repo, map_row.id, None, prop, used_prop_ids)
-        await insert_tree(self.repo, map_row.id, tree_nodes, set(), used_prop_ids)
+
+        map_row = await self.repo.create_map(
+            title=title,
+            desc=payload.desc or "",
+            mode="db",
+            fs_path=payload.path or None,
+            repo_id=payload.repo_id,
+        )
+        await insert_tree(self.repo, map_row.id, tree_nodes, set(), used_prop_ids=set())
         await self.session.commit()
         return await self.get_tree(map_row.id)
 
-    # ------------------------------------------------------------- C-8
+    # ========================================================= C-18 TXT 大纲导入
+
+    async def import_text(self, payload) -> MapOut:
+        """TXT 大纲文本 → DB 真源地图（导入按钮的第二条通道）。
+
+        与目录导入（C-7）的区别：
+          - 目录导入 fs 模式 = 注册磁盘目录（磁盘是事实来源）；
+          - TXT 导入直接生成 nodes/props 落库，属于 DB 真源地图，
+            后续可通过 C-16 覆盖到某个磁盘目录。
+        """
+        from app.api.v1.mindmap.service.text_import import parse_outline
+
+        roots = parse_outline(payload.content)
+        if not roots:
+            raise BadRequestError("文本内容无法解析出任何节点，请检查缩进或列表格式")
+
+        # 约定（与前端大纲编辑一致）：**第一行 = 知识地图名称**（根节点即地图名），
+        # 因此第一行不落成子节点；其下级行作为地图的顶层节点。
+        # 若解析出多个顶层节点，其余顶层节点与其子节点并列。
+        head = roots[0]
+        nodes = list(head.children) + list(roots[1:])
+
+        title = clean_name(payload.title or head.name)[:30]
+        if await self.repo.get_map_by_title(title):
+            raise BadRequestError(f"已存在同名地图「{title}」，请修改名称后重试")
+
+        validate_tree_nodes(nodes)
+        map_row = await self.repo.create_map(
+            title=title,
+            desc=payload.desc or "",
+            mode="db",
+            fs_path=None,
+        )
+        await insert_tree(self.repo, map_row.id, nodes, set(), used_prop_ids=set())
+        await self.session.commit()
+        return await self.get_tree(map_row.id)
+
+    # ========================================================= C-19 TXT 大纲编辑
+
+    async def update_outline(self, map_id, payload) -> MapOut:
+        """用 TXT 大纲整体替换 DB 真源地图的结构（与 C-18 导入同一套格式）。
+
+        - 第一行 = 地图名称：若与当前名称不同，则同时重命名地图（或使用 payload.title 覆盖）；
+        - fs 模式地图禁止使用（磁盘才是事实来源，请在磁盘上改目录/文件）。
+        """
+        from app.api.v1.mindmap.service.text_import import parse_outline
+
+        map_row = await require_map(self.repo, map_id)
+        if map_row.mode == "fs":
+            raise BadRequestError(
+                "磁盘真源地图的结构以磁盘目录为准，请在服务器上直接编辑目录/文件"
+            )
+
+        roots = parse_outline(payload.content)
+        if not roots:
+            raise BadRequestError("文本内容无法解析出任何节点，请检查缩进或列表格式")
+
+        head = roots[0]
+        nodes = list(head.children) + list(roots[1:])
+        title = clean_name(payload.title or head.name)[:30]
+        if title != map_row.title:
+            existing = await self.repo.get_map_by_title(title)
+            if existing is not None and existing.id != map_row.id:
+                raise BadRequestError(f"已存在同名地图「{title}」")
+
+        validate_tree_nodes(nodes)
+        await self.repo.delete_nodes_by_map(map_row.id)
+        await insert_tree(self.repo, map_row.id, nodes, set(), used_prop_ids=set())
+        if title != map_row.title:
+            await self.repo.update_map(map_id, title=title)
+        await self.session.commit()
+        return await self.get_tree(map_id)
+
+    # ========================================================= C-8 导出
     async def export_maps(self) -> MapExportOut:
         rows = await self.repo.list_maps()
-        maps: list[MapOut] = []
-        for row in rows:
-            maps.append(await self.get_tree(row.id))
+        maps = [await self.get_tree(r.id) for r in rows]
         return MapExportOut(maps=maps)
 
+    # ========================================================= C-16 db → fs（覆盖磁盘）
 
-def _title_from_path(path: str, fallback: str) -> str:
-    name = Path(path).name if path else ""
-    return (name or fallback or "导入地图")[:30]
+    async def overwrite_fs(self, map_id, confirm: bool = False) -> MapOut:
+        """DB 模式 → FS 模式。
 
+        流程：①备份 DB JSON → ②rmtree 旧磁盘目录 → ③按 DB 树重建 →
+             ④改 mode='fs' + sync_at（事务保护）。
+        """
+        map_row = await require_map(self.repo, map_id)
+        if map_row.mode != "db":
+            raise BadRequestError("已是 fs 模式，无需覆盖磁盘")
+        if not map_row.fs_path:
+            raise BadRequestError("DB 模式地图未绑定 fs_path，无法覆盖磁盘")
+
+        # 强确认（二次弹窗触发 confirm=true）
+        if not confirm:
+            raise BadRequestError(
+                "覆盖磁盘是破坏性操作，请通过前端二次确认后再次调用（confirm=true）"
+            )
+
+        # ---- ① 备份 DB JSON ----
+        current_tree = await self.get_tree(map_id)
+        backup_path = await backup_db_to_json(str(map_id), current_tree.model_dump())
+
+        # ---- ②③ 磁盘操作 ----
+        from app.api.v1.fs.service import _abs
+        import shutil as _shutil
+
+        full = _abs(map_row.fs_path)
+        try:
+            if full.exists():
+                _shutil.rmtree(full)
+            full.mkdir(parents=True, exist_ok=True)
+            self._rebuild_fs_from_map(full, current_tree)
+        except Exception as disk_err:
+            await self.session.rollback()
+            raise InternalError(
+                f"磁盘写失败：{disk_err}；DB 地图未改变。DB 备份已存 {backup_path}，可手动恢复。"
+            ) from disk_err
+
+        # ---- ④ 切换 DB mode（事务内） ----
+        await self.repo.update_map(
+            map_id, mode="fs", sync_at=self._now()
+        )
+        # 清理旧 DB 树（已切到 fs，nodes/props 不再用）
+        await self.repo.purge_nodes_and_props(map_id)
+        await self.session.commit()
+        return await self.get_tree(map_id)
+
+    def _rebuild_fs_from_map(self, full_dir, map_tree) -> None:
+        """DB MapOut → 磁盘目录 + md 文件（同步函数，被 asyncio.to_thread 包）。"""
+        import os
+        # map_tree 根节点 = fs_path 目录本身；遍历 children 写子目录/md
+        root_node = map_tree.model_dump().get("children", []) if hasattr(map_tree, "model_dump") else map_tree.get("children", [])
+        # 递归写
+        for child in root_node:
+            self._rebuild_fs_node(full_dir, child)
+
+    def _rebuild_fs_node(self, parent_dir, node_dict) -> None:
+        import os
+        name = node_dict.get("name", "未命名")
+        child_dir = os.path.join(str(parent_dir), name)
+        os.makedirs(child_dir, exist_ok=True)
+        # props → md 文件
+        for prop in node_dict.get("props", []) or []:
+            label = prop.get("label") or ""
+            if not label:
+                continue
+            suffix = ".md" if prop.get("doc") else ".md"  # 非 doc 属性暂仍存 md（fs 模式）
+            file_path = os.path.join(child_dir, label + suffix)
+            content = (
+                (prop.get("note_content") or "")
+                or (prop.get("note", {}) or {}).get("c", "")
+            )
+            with open(file_path, "w", encoding="utf-8") as f:
+                f.write(content or "")
+        # children 递归
+        for sub in node_dict.get("children", []) or []:
+            self._rebuild_fs_node(child_dir, sub)
+
+    # ========================================================= C-17 fs → db（扫盘存 DB）
+
+    async def sync_to_db(self, map_id, force: bool = False) -> MapOut:
+        """FS 模式 → DB 模式。
+
+        流程：①扫 fs.tree + md 数检查 + 磁盘副本备份 →
+             ②事务内 insert_tree + 改 mode='db' + sync_at →
+             ③清理磁盘上 DB 未登记的冗余 md 文件。
+        """
+        map_row = await require_map(self.repo, map_id)
+        if map_row.mode != "fs":
+            raise BadRequestError("已是 DB 模式")
+        if not map_row.fs_path:
+            raise BadRequestError("fs 模式地图未绑定 fs_path")
+
+        # ---- ① 前置检查 + 磁盘备份 ----
+        try:
+            fs_tree = await directory_tree(map_row.fs_path)
+        except NotFoundError as exc:
+            raise BadRequestError(f"fs_path 指向的磁盘目录不存在：{exc}") from exc
+
+        md_total = count_md_in_tree(fs_tree)
+        if md_total > MAX_IMPORT_MD and not force:
+            raise BadRequestError(
+                f"目录含 {md_total} 个 md，建议拆分或传 ?force=1 强制同步"
+            )
+
+        # 磁盘副本备份（回滚用）
+        backup_path = await backup_fs_tree(map_row.fs_path, str(map_id), "sync")
+
+        # ---- ② 事务内落 DB ----
+        tree_nodes = [_tree_node_from_fs(fs_tree)]
+        try:
+            await insert_tree(self.repo, map_id, tree_nodes, set(), used_prop_ids=set())
+            await self.repo.update_map(
+                map_id, mode="db", sync_at=self._now()
+            )
+            await self.session.commit()
+        except Exception as db_err:
+            await self.session.rollback()
+            raise InternalError(
+                f"DB 落库失败：{db_err}；地图仍为 fs 模式。磁盘备份已存 {backup_path}。"
+            ) from db_err
+
+        # ---- ③ 清理冗余磁盘 md（DB 落库成功后）----
+        try:
+            await self._prune_redundant_md_after_sync(map_id, fs_tree)
+        except Exception as prune_err:
+            # 清理失败不影响已切换成功，记日志 + 返回 warn
+            import logging
+            logging.getLogger(__name__).warning(
+                "fs→db 切换成功，但磁盘冗余 md 清理失败：%s", prune_err
+            )
+
+        return await self.get_tree(map_id)
+
+    async def _prune_redundant_md_after_sync(self, map_id, fs_tree) -> None:
+        """fs→db 切换后，删除磁盘上未被 DB 登记的 md 文件。
+
+        对比的是：
+          DB 登记的 doc_path（来自 insert_tree 时 _tree_node_from_fs 里的 prop.path）
+          vs  fs.tree 当前实际存在的 md 文件
+        差集 = fs 有但 DB 没有 → 删掉（说明扫描过程中用户手改了磁盘）。
+        实际实现简化：因为 insert_tree 用的就是这份 fs_tree，所以**不会有差集**；
+        这里保留钩子用于未来 DB 落库后又被外部改盘的情况。
+        当前直接跳过。
+        """
+        pass
+
+
+# ========================================================= 模块级辅助
 
 def _tree_node_from_fs(fs_node) -> TreeNodeIn:
-    """fs/tree 结果 → TreeNodeIn：目录 → 节点，md 文档 → 文档属性。"""
+    """fs/tree 结果 → TreeNodeIn（note_content = 空字符串，正文按需 F-3 读盘）。"""
     props: list[TreeNodePropIn] = []
-    for prop in fs_node.props or []:
+    for p in fs_node.props or []:
         props.append(
             TreeNodePropIn(
-                label=(prop.label or "未命名")[:30],
-                note=NotePayloadIn(c=prop.content or "", t=[], r=prop.path or ""),
+                label=(p.label or "未命名")[:30],
+                note=None,  # fs 模式下 note 不写 DB，正文由 F-3 读盘
                 doc=True,
-                path=prop.path,
+                path=p.path,
             )
         )
     return TreeNodeIn(
@@ -200,3 +663,53 @@ def _tree_node_from_fs(fs_node) -> TreeNodeIn:
         props=props,
         children=[_tree_node_from_fs(child) for child in fs_node.children or []],
     )
+
+
+def _fs_tree_to_treenode(fs_node) -> dict:
+    """fs.tree 递归结果 → dict（fs 模式下 get_tree 手工构造 MapOut 用）。
+
+    id 通过 fsid.encode_fs_id 做 base64url 编码，避免相对路径中的 `/`
+    破坏 REST 路径参数（详见 app/core/fsid.py）。
+    """
+    from app.core.constants import FS_DIR_PREFIX, FS_DOC_PREFIX
+    from app.core.fsid import encode_fs_id
+
+    props = []
+    for p in fs_node.props or []:
+        props.append({
+            "id": encode_fs_id(FS_DOC_PREFIX, p.path),
+            "label": (p.label or "未命名")[:30],
+            "note_content": "",
+            "note_tags": [],
+            "note_remark": "",
+            "doc": True,
+            "doc_path": p.path,
+        })
+    children = [_fs_tree_to_treenode(c) for c in (fs_node.children or [])]
+    return {
+        "id": encode_fs_id(FS_DIR_PREFIX, fs_node.path),
+        "name": (fs_node.name or "未命名")[:30],
+        "props": props,
+        "children": children,
+    }
+
+
+def _fs_dict_to_treenode_out(d: dict) -> "TreeNodeOut":
+    """_fs_tree_to_treenode 生成的 dict → TreeNodeOut。"""
+    from app.api.v1.mindmap.schemas.maps import (
+        NotePayloadOut,
+        TreeNodeOut as _TO,
+        TreeNodePropOut as _PO,
+    )
+    props = [
+        _PO(
+            prop_id=p["id"],
+            label=p["label"],
+            note=NotePayloadOut(c=p["note_content"], t=p["note_tags"], r=p["note_remark"]),
+            doc=p.get("doc", False),
+            path=p.get("doc_path"),
+        )
+        for p in d["props"]
+    ]
+    children = [_fs_dict_to_treenode_out(c) for c in d["children"]]
+    return _TO(id=d["id"], name=d["name"], props=props, children=children)

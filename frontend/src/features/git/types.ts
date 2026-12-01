@@ -93,6 +93,8 @@ export interface FsDirEntry {
 
 export interface FsDirListing {
   rootName: string;
+  /** 当前浏览根目录的服务器绝对路径（默认 KNOWLEDGE_ROOT，可切换为其他目录） */
+  root?: string;
   path: string;
   name: string;
   parent: string | null;

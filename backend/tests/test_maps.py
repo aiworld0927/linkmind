@@ -111,10 +111,10 @@ async def test_import_from_fs_and_duplicate(client, knowledge_root):
     r = await client.post("/api/v1/maps/import", json={"path": "产品研发"})
     assert r.json()["code"] == 400
 
-    # 直接提交 TreeMap
+    # 直接提交 TreeMap（必须 mode='db'，fs 模式只接受目录导入）
     r = await client.post(
         "/api/v1/maps/import",
-        json={"title": "直传地图", "nodes": [_tree_node("n1")]},
+        json={"mode": "db", "title": "直传地图", "nodes": [_tree_node("n1")]},
     )
     assert r.json()["data"]["title"] == "直传地图"
 

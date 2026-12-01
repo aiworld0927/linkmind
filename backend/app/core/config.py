@@ -18,6 +18,10 @@ class Settings(BaseSettings):
 
     # ---- 知识仓库 ----
     KNOWLEDGE_ROOT: str = "/app/knowledge"
+    # 目录浏览白名单（逗号分隔的绝对路径）。为空表示不限制（允许浏览任意服务器目录，
+    # 导入弹窗可选任意根目录，但容器内仍需相应 volume 挂载才可见）；非空时所有
+    # fs 读写/浏览操作都必须落在这些目录或 KNOWLEDGE_ROOT 内。
+    FS_BROWSE_ROOTS: str = ""
     GIT_AUTHOR_NAME: str = "LinkMind"
     GIT_AUTHOR_EMAIL: str = "linkmind@local"
     GIT_OPERATION_TIMEOUT: int = 60

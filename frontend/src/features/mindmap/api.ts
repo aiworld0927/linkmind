@@ -7,6 +7,14 @@ import { json, request } from '@/utils/http';
 import type { ApiResult, Page } from '@/utils/http';
 
 /** C-1 列表项（带节点/属性聚合计数） */
+export interface ImportTextPayload {
+  /** 大纲文本（UTF-8）；支持缩进大纲 / Markdown 列表 / Markdown 标题 */
+  content: string;
+  /** 地图名称；缺省由后端取第一行 */
+  title?: string | undefined;
+  desc?: string | undefined;
+}
+
 export interface MapSummary {
   id: string;
   title: string;
@@ -14,6 +22,10 @@ export interface MapSummary {
   node_count: number;
   prop_count: number;
   repo: { id: string; name: string } | null;
+  /** 数据源模式：fs=磁盘真源 / db=DB 真源 */
+  mode?: 'fs' | 'db';
+  /** fs 模式绑定的磁盘目录 */
+  fs_path?: string | null;
 }
 
 /** F-1 笔记详情 */
@@ -28,12 +40,20 @@ export interface NoteDetail {
 }
 
 export interface ImportMapPayload {
-  /** 目录相对 KNOWLEDGE_ROOT 的路径 */
+  /** 目录相对 KNOWLEDGE_ROOT 的路径（空串 = 根目录，根目录不可导入） */
   path: string;
-  /** 可选：绑定知识仓库 */
+  /**
+   * 数据源模式：
+   *  - fs（默认）：磁盘真源，只注册目录；标题强制 = 目录名
+   *  - db：DB 真源，扫目录全落库
+   */
+  mode?: 'fs' | 'db';
+  /** 可选：绑定知识仓库（Git 功能为可选项，默认不绑定） */
   repo_id?: string;
   title?: string;
   desc?: string;
+  /** 目录含 >500 个 md 时的强制导入标记（后端返回 400 后由用户确认再置 true 重试） */
+  force?: boolean;
 }
 
 export const mindmapApi = {
@@ -74,7 +94,26 @@ export const mindmapApi = {
 
   /** C-7 目录导入（后端扫描并落库） */
   importMap(payload: ImportMapPayload): Promise<ApiResult<TreeMap>> {
-    return request<TreeMap>('/maps/import', json('POST', payload));
+    const { force, ...body } = payload;
+    const qs = force ? '?force=1' : '';
+    return request<TreeMap>(`/maps/import${qs}`, json('POST', body));
+  },
+
+  /**
+   * C-18 TXT 大纲文本导入：
+   * 支持缩进大纲 / Markdown 列表 / Markdown 标题（解析在后端 text_import.py）。
+   * 生成的是 DB 真源地图（nodes/props 落库）。
+   */
+  importText(payload: ImportTextPayload): Promise<ApiResult<TreeMap>> {
+    return request<TreeMap>('/maps/import-text', json('POST', payload));
+  },
+
+  /**
+   * C-19 用 TXT 大纲整体替换地图结构（仅 DB 真源地图）。
+   * 文本格式与 C-18 相同：第一行 = 地图名称（根节点）。
+   */
+  updateOutline(mapId: string, payload: ImportTextPayload): Promise<ApiResult<TreeMap>> {
+    return request<TreeMap>(`/maps/${mapId}/outline`, json('PUT', payload));
   },
 
   /** C-8 导出全部地图 */

@@ -144,6 +144,13 @@ function TopBar(): JSX.Element {
           <button className="mini" onClick={doFit}>
             居中布局
           </button>
+          <button
+            className="mini"
+            title="用 TXT 缩进大纲查看/修改整棵脑图结构（仅 DB 真源地图）"
+            onClick={() => openModal({ kind: 'outline' })}
+          >
+            大纲编辑
+          </button>
           <button className="mini" onClick={() => zoom(1.2)}>
             放大
           </button>

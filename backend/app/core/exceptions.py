@@ -40,6 +40,13 @@ class ForbiddenError(AppException):
         super().__init__(msg, code=403)
 
 
+class InternalError(AppException):
+    """内部错误（磁盘操作失败、DB 落库失败等，非用户输入问题）。"""
+
+    def __init__(self, msg: str) -> None:
+        super().__init__(msg, code=500)
+
+
 def _payload(code: int, msg: str) -> dict:
     return {"code": code, "msg": msg, "data": None}
 

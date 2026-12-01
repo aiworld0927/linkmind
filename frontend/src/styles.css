@@ -465,6 +465,237 @@ button.mini.wide:disabled {
   color: #b91c1c;
 }
 
+/* ---- 导入弹窗：页签 / TXT 面板 ---- */
+#picker .pk-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 12px 16px 0;
+}
+#picker .pk-tabs .mini {
+  border-radius: 999px;
+  padding: 5px 14px;
+  border: 1px solid #e3e8f0;
+  background: #fff;
+  color: #4a5568;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+#picker .pk-tabs .mini:hover {
+  border-color: #c7d2fe;
+  color: #1d4ed8;
+}
+#picker .pk-tabs .mini.primary {
+  background: #1d4ed8;
+  border-color: #1d4ed8;
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(29, 78, 216, 0.25);
+}
+
+/* ---- 导入弹窗：根目录切换 ---- */
+#picker .pk-rootbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px 0;
+}
+#picker .pk-root-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: #4a5568;
+  flex: none;
+}
+#picker .pk-root-path {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 10px;
+  border: 1px dashed #dbe3ef;
+  border-radius: 7px;
+  background: #f8fafd;
+  color: #334155;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#picker .pk-root-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid #1d4ed8;
+  border-radius: 7px;
+  outline: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: #1f2d3d;
+  box-shadow: 0 0 0 3px rgba(29, 78, 216, 0.12);
+}
+#picker .pk-hint {
+  padding: 6px 16px 0;
+  font-size: 11.5px;
+  color: #8a94a6;
+  line-height: 1.6;
+}
+/* 目录行文件夹图标：打开/关闭两态 */
+#picker .pk-dir-ic {
+  flex: none;
+  display: block;
+  filter: drop-shadow(0 1px 1px rgba(180, 120, 10, 0.25));
+}
+#picker .pk-txt {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px 16px;
+}
+#picker .pk-drop {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 22px 16px;
+  border: 1.5px dashed #d6ddec;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fbfdff 0%, #f5f8ff 100%);
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.18s ease;
+}
+#picker .pk-drop:hover {
+  border-color: #93b4fd;
+  background: #f2f7ff;
+}
+#picker .pk-drop.has {
+  border-style: solid;
+  border-color: #bfdbfe;
+  background: #f6faff;
+}
+#picker .pk-drop-ic {
+  font-size: 20px;
+  line-height: 1;
+  color: #1d4ed8;
+}
+#picker .pk-drop-main {
+  font-size: 13.5px;
+  color: #1f2d3d;
+  font-weight: 500;
+}
+#picker .pk-drop-sub {
+  font-size: 12px;
+  color: #8a94a6;
+}
+#picker .pk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#picker .pk-field > label {
+  font-size: 12.5px;
+  color: #4a5568;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+#picker .pk-field > label em {
+  font-style: normal;
+  font-size: 11.5px;
+  color: #98a2b3;
+}
+#picker .pk-input,
+#picker .pk-text {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #e3e8f0;
+  border-radius: 8px;
+  padding: 9px 11px;
+  font-size: 13px;
+  color: #1f2d3d;
+  background: #fff;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+#picker .pk-input:focus,
+#picker .pk-text:focus {
+  border-color: #93b4fd;
+  box-shadow: 0 0 0 3px rgba(147, 180, 253, 0.22);
+}
+#picker .pk-text {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.7;
+  resize: vertical;
+  min-height: 150px;
+  tab-size: 2;
+  -moz-tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+  /* 缩进辅助线：每 2 个字符（= 一级缩进）一条竖线，随内容滚动 */
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(29, 78, 216, 0.09) 0 1px,
+    transparent 1px 2ch
+  );
+  background-origin: content-box;
+  background-clip: content-box;
+  background-attachment: local;
+}
+
+/* 大纲编辑弹窗里的文本框（复用 .pk-text 的视觉，但不在 #picker 内） */
+#modal .pk-text {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid #e3e8f0;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: #1f2d3d;
+  resize: vertical;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+#modal .pk-text:focus {
+  border-color: #93b4fd;
+  box-shadow: 0 0 0 3px rgba(147, 180, 253, 0.22);
+}
+#modal .pk-text {
+  tab-size: 2;
+  -moz-tab-size: 2;
+  white-space: pre;
+  overflow: auto;
+  /* 与导入弹窗一致：每 2 字符一条缩进辅助线 */
+  background-image: repeating-linear-gradient(
+    to right,
+    rgba(29, 78, 216, 0.09) 0 1px,
+    transparent 1px 2ch
+  );
+  background-origin: content-box;
+  background-clip: content-box;
+  background-attachment: local;
+}
+#modal .pk-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+#modal .pk-field > label {
+  font-size: 12.5px;
+  color: #4a5568;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+#modal .pk-field > label em {
+  font-style: normal;
+  font-size: 11.5px;
+  color: #98a2b3;
+}
+
 /* ========= 画布 ========= */
 #stage {
   position: absolute;
@@ -510,6 +741,44 @@ button.mini.wide:disabled {
   to {
     stroke-dashoffset: -24;
   }
+}
+
+/* ========= 节点展开/收起开关 ========= */
+/* 收起节点外圈的橙色虚线框：与选中环叠加也能区分（ID 选择器保证不被 .nt.sel rect 覆盖） */
+#stage .nt .collapsed-ring {
+  fill: none;
+  stroke: #f59e0b;
+  stroke-opacity: 0.6;
+  stroke-width: 1.4;
+  stroke-dasharray: 4 4;
+  filter: none;
+  pointer-events: none;
+}
+/* 右侧圆形折叠开关 */
+#stage .nt-toggle {
+  cursor: pointer;
+}
+#stage .nt-toggle .tgl-bg {
+  transition: fill 0.15s ease, stroke 0.15s ease;
+}
+#stage .nt-toggle:hover .tgl-bg {
+  filter: drop-shadow(0 1px 4px rgba(29, 78, 216, 0.45));
+}
+#stage .nt-toggle.expanded:hover .tgl-bg {
+  stroke: #1d4ed8;
+}
+#stage .nt-toggle .tgl-ic {
+  user-select: none;
+  pointer-events: none;
+}
+/* 收起时数量徽标轻微放大，强调"还有内容" */
+#stage .nt-toggle .tgl-badge {
+  transform-box: fill-box;
+  transform-origin: center;
+  transition: transform 0.15s ease;
+}
+#stage .nt-toggle:hover .tgl-badge {
+  transform: scale(1.12);
 }
 .hit {
   filter: drop-shadow(0 0 3px #f59e0b);

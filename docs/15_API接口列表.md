@@ -4,7 +4,7 @@
 > 覆盖 **31 项业务接口 + 3 项健康检查** 的契约、前端调用状态与已修复差异。
 >
 > 梳理日期：2026-11-26（2026-11-27 复测与路径校正）
-> 版本：v1.4（2026-11-27 文档一致性校正，详见文末变更记录）
+> 版本：v1.10（2026-12-01 目录浏览支持自定义根目录与绝对路径导入，详见文末变更记录）
 > 前端 API 统一前缀：`/api/v1`（见 [utils/http.ts L7](file:///coding/linkmind/frontend/src/utils/http.ts#L7)、[git/api.ts L11](file:///coding/linkmind/frontend/src/features/git/api.ts#L11)）
 > 统一响应包裹：`{ code: number, msg: string, data: T }`，前端约定 `code === 200` 为成功
 > （见 [http.ts L37-61](file:///coding/linkmind/frontend/src/utils/http.ts#L37-L61)）
@@ -51,7 +51,12 @@
 | 28 | 属性文档编辑 | 删除属性 | DELETE | `/api/v1/maps/{map_id}/nodes/{node_id}/props/{prop_id}` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
 | 29 | 文档内容编辑 | 读取笔记内容 | GET | `/api/v1/maps/{map_id}/nodes/{node_id}/props/{prop_id}/note` | 已调用 | [NotePage.tsx](file:///coding/linkmind/frontend/src/pages/NotePage.tsx)、[mindmap/api.ts](file:///coding/linkmind/frontend/src/features/mindmap/api.ts) |
 | 30 | 文档内容编辑 | 保存笔记内容 | PUT | `/api/v1/maps/{map_id}/nodes/{node_id}/props/{prop_id}/note` | 已调用 | [NotePage.tsx](file:///coding/linkmind/frontend/src/pages/NotePage.tsx)、[store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts) |
-| 31 | 文件系统 | 读取文档全文 | GET | `/api/v1/docs/content` | 后端已实现，前端未直接调用（导入由 C-7 承担） | [fs router](file:///coding/linkmind/backend/app/api/v1/fs/router.py) |
+| 31 | 文件系统 | 读取文档全文 | GET | `/api/v1/docs/content` | 已封装（fs 模式笔记读取兜底） | [fs router](file:///coding/linkmind/backend/app/api/v1/fs/router.py) |
+| 32 | 文件系统 | 写回文档全文 | PUT | `/api/v1/docs/write` | 后端已实现（fs 模式笔记保存） | [fs router](file:///coding/linkmind/backend/app/api/v1/fs/router.py) |
+| 33 | 知识地图 | DB 模式切到 FS 模式（覆盖磁盘） | POST | `/api/v1/maps/{map_id}/overwrite-fs` | 后端已实现（前端按钮待接入） | [maps router](file:///coding/linkmind/backend/app/api/v1/mindmap/routers/maps.py) |
+| 34 | 知识地图 | FS 模式切到 DB 模式（扫盘落库） | POST | `/api/v1/maps/{map_id}/sync-to-db` | 后端已实现（前端按钮待接入） | [maps router](file:///coding/linkmind/backend/app/api/v1/mindmap/routers/maps.py) |
+| 35 | 知识地图 | TXT 大纲文本导入 | POST | `/api/v1/maps/import-text` | 已调用（导入弹窗「TXT 文本」页签） | [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
+| 36 | 知识地图 | TXT 大纲整体替换结构 | PUT | `/api/v1/maps/{map_id}/outline` | 已调用（脑图顶栏「大纲编辑」，仅 DB 真源） | [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
 
 - 「已调用」= 前端组件/store 中存在实际请求调用点；
 - 「已封装未调用」= 前端 API 层已定义方法，但当前无组件调用点；
@@ -293,10 +298,10 @@ ResolveStrategy = Literal['ours', 'theirs', 'content']   # types.ts L82
 |------|------|
 | 请求方法 | GET |
 | 接口路径 | `/api/v1/fs/dirs` |
-| 请求参数 | Query：`path: str`（可选，空串/缺省表示知识库根目录；相对路径，后端需拦截路径遍历越权） |
-| 响应 data | `FsDirListing` |
-| 前端调用点 | [RepoDialog.tsx L28](file:///coding/linkmind/frontend/src/features/git/components/RepoDialog.tsx#L28)（登记仓库时的目录浏览器，初始传 `''`）；[Modals.tsx L433](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx#L433)（导入弹窗进入仓库根目录，传 `repo.fs_path`）；[Modals.tsx L447](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx#L447)（导入弹窗目录逐级下钻/上一级） |
-| 备注 | 后端已实现（[routes/fs.py L70](file:///coding/linkmind/backend/app/api/v1/fs/router.py)）。前端依赖 `parent: null` 判断"已是根目录、禁用上一级"（[Modals.tsx L576-579](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx#L576-L579)） |
+| 请求参数 | Query：`path: str`（可选，空串/缺省表示当前浏览根目录；相对浏览根目录的路径）<br>Query：`root: str \| null`（可选，浏览根目录的**服务器绝对路径**；缺省为 `KNOWLEDGE_ROOT`，可切换为其他已挂载目录） |
+| 响应 data | `FsDirListing`（新增 `root` 字段回传实际浏览根的绝对路径） |
+| 前端调用点 | [git/api.ts L84-89](file:///coding/linkmind/frontend/src/features/git/api.ts#L84-L89)；导入弹窗 [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx)（默认 `KNOWLEDGE_ROOT`，「切换根目录」可输入任意绝对路径后逐级浏览） |
+| 备注 | 后端已实现（[fs/router.py](file:///coding/linkmind/backend/app/api/v1/fs/router.py)）。相对路径越界（`../`）返回 403；`root` 可访问范围受 `FS_BROWSE_ROOTS` 白名单约束（为空=不限制）。前端依赖 `parent: null` 判断"已是根目录、禁用上一级" |
 
 #### B-2. 扫描目录生成知识树
 
@@ -314,13 +319,14 @@ ResolveStrategy = Literal['ours', 'theirs', 'content']   # types.ts L82
 ```python
 class FsDirEntry(BaseModel):     # git/types.ts L87-92
     name: str                    # 目录名
-    path: str                    # 相对知识库根目录的路径
+    path: str                    # 相对当前浏览根目录的路径
     hasChildren: bool            # 是否含子目录
     mdCount: int                 # 该目录下 md 文档数
 
-class FsDirListing(BaseModel):   # git/types.ts L94-101
-    rootName: str                # 知识库根目录名称
-    path: str                    # 当前目录路径
+class FsDirListing(BaseModel):   # git/types.ts L94-103
+    rootName: str                # 浏览根目录名称
+    root: str                    # 浏览根目录的服务器绝对路径（v1.10 新增）
+    path: str                    # 当前目录（相对 root）
     name: str                    # 当前目录名
     parent: str | None           # 上一级目录路径；None 表示当前已是根目录
     dirs: list[FsDirEntry]
@@ -421,10 +427,10 @@ class FsTreeNode(BaseModel):     # backend/app/api/v1/fs/schemas.py L41-45（递
 |------|------|
 | 请求方法 | POST |
 | 接口路径 | `/api/v1/maps/import` |
-| 请求参数 | Body(JSON)：`repo_id: str`；`path: str`（选中的仓库目录）；或直接提交转换后的 `TreeMap` |
+| 请求参数 | Body(JSON)：`repo_id: str`（可选）；`path: str`（选中的目录，**相对 KNOWLEDGE_ROOT 或服务器绝对路径**）；`mode: 'fs'\|'db'`；`force: bool`（可选，>500 md 强确认）；或直接提交转换后的 `TreeMap` |
 | 响应 data | `TreeMap` |
-| 数据来源（前端行为） | 导入流程 [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) 的 PickerModal：选择仓库目录后调用 `importMap({ repo_id, path, title })`，由后端扫描并落库 |
-| 备注 | 后端负责目录扫描、节点/属性生成与同名校验；前端不再本地构造 TreeMap（原 `mapFromTree` 已移除） |
+| 数据来源（前端行为） | 导入流程 [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) 的 PickerModal：默认浏览 `KNOWLEDGE_ROOT`，也可「切换根目录」输入其他服务器绝对路径；导入时自定义根目录传绝对路径，默认根传相对路径 |
+| 备注 | 后端负责目录扫描、节点/属性生成与同名校验；`fs` 模式 `fs_path` 允许为绝对路径（目录在 KNOWLEDGE_ROOT 之外时），节点 id 会以绝对路径做 base64url 编码，后续节点/属性/笔记操作同样可用 |
 
 #### C-8. 地图导出
 
@@ -640,6 +646,100 @@ created_at / updated_at: timestamptz
 
 ---
 
+## 二·补、双模式契约（v1.5，2026-12-01）
+
+知识地图支持两种数据源模式，`maps.mode` 字段区分（迁移 `0002_maps_mode`）：
+
+| 模式 | 语义 | 节点/属性来源 | 节点写操作落点 |
+|------|------|---------------|----------------|
+| `fs`（默认） | 磁盘真源：`fs_path` 指向的目录是唯一事实来源（默认在 `KNOWLEDGE_ROOT` 下，也可以是其他服务器绝对路径） | 每次打开脑图时扫描磁盘 | 直接读写磁盘（mkdir/mvdir/rmdir/touch/rm/write） |
+| `db` | DB 真源：`nodes`/`props` 表是事实来源 | 查询数据库 | 写 `nodes`/`props` 表 |
+
+### C-7 `POST /maps/import` 双模式
+
+- 请求体新增 `mode`（`fs` | `db`，默认 `fs`）与 `force`（query，目录 md 数 > 500 时二次确认）；
+- `mode=fs`：
+  - `path` 必填，支持相对 `KNOWLEDGE_ROOT` 的路径或**服务器绝对路径**（v1.10），且不能是文件系统根目录（返回 400）；
+  - **只创建 `maps` 根注册**（`title` 强制 = 磁盘目录名，不匹配返回 400；`fs_path=path`），**不写 nodes/props**；
+  - 同名已注册 → 400「目录已注册为知识地图，无法重复导入」；
+  - 目录含 md 数 > 500 且未传 `force=1` → 400，前端二次确认后带 `?force=1` 重试。
+- `mode=db`：保持原行为（扫描目录全量落 `nodes`/`props`，或直接提交 `nodes` TreeMap）。
+
+### fs 模式的 id 约定（重要）
+
+fs 模式没有数据库主键，节点/属性 id 由路径合成，并做 **base64url 编码**避免 `/` 截断 REST 路径：
+
+```
+fs-dir-<base64url(路径)>   目录节点
+fs-doc-<base64url(路径)>   文档属性
+```
+
+路径在 `KNOWLEDGE_ROOT` 内时为相对路径，外部导入目录时为**绝对路径**；前端只需把 id 当作不透明字符串透传；后端解码见 [fsid.py](file:///coding/linkmind/backend/app/core/fsid.py)，路径解析统一走 `fs/service._abs`（相对 KNOWLEDGE_ROOT 或绝对），因此两种形式的 id 都能正常落盘操作。
+`ROOT` 仍表示地图根级（新建子节点时 `parent_id='ROOT'` 表示挂在导入目录下）。
+
+### fs 模式各接口行为
+
+| 接口 | fs 模式行为 |
+|------|-------------|
+| C-5 `GET /maps/{id}/tree` | 扫描 `fs_path` 磁盘树返回；目录丢失时返回 `tree_unavailable=true`；检测到目录被外部改名时自动同步 `maps.title` |
+| D-1 `POST /maps/{id}/nodes` | `mkdir`（父节点 id 解码出父目录路径） |
+| D-2 `PUT /maps/{id}/nodes/{node_id}` | `rename` 目录；`ROOT` 重命名 = 改导入目录名并同步 `fs_path`/`title` |
+| D-3 `DELETE /maps/{id}/nodes/{node_id}` | 递归删除目录 |
+| E-1 `POST .../props` | `touch` 空 `.md` 文件；`label` 自动补 `.md`；带非空正文的自定义属性返回 400 |
+| E-2 `PUT .../props/{prop_id}` | 仅支持改名（重命名 `.md` 文件） |
+| E-3 `DELETE .../props/{prop_id}` | 删除 `.md` 文件 |
+| F-1 `GET .../note` | 按 `doc_path` 读磁盘全文 |
+| F-2 `PUT .../note` | 覆盖写磁盘（等价于 `PUT /docs/write`） |
+| C-6 `PUT /maps/{id}/tree` | 返回 400（fs 模式不支持整树覆盖） |
+
+### C-18 `POST /maps/import-text`（TXT 大纲导入）
+
+导入弹窗除「服务器目录」外，还提供「TXT 文本」页签：选择 `.txt`/`.md` 文件或直接粘贴大纲文本，
+生成一张 **DB 真源**地图（节点/属性写入 `nodes`/`props`，`mode='db'`）。
+
+请求体：
+
+```json
+{ "content": "架构师\n  架构指标\n    SLA服务等级协议\n      可用性\n      准确性", "title": "架构师", "desc": "" }
+```
+
+支持的文本格式（解析实现：[text_import.py](file:///coding/linkmind/backend/app/api/v1/mindmap/service/text_import.py)）：
+
+| 格式 | 示例 | 说明 |
+|------|------|------|
+| 缩进大纲（推荐） | `架构师` / 两空格 `架构指标` / 四空格 `SLA服务等级协议` | 缩进可用 2/4 空格或 Tab（Tab 按 4 空格） |
+| Markdown 列表 | `- 架构师` → `  - 架构指标` | 支持 `-` `*` `+` `•` `·` |
+| Markdown 标题 | `# 架构师` / `## 架构指标` | `#` 数量映射层级 |
+| 平铺列表 | `中心` / `一` / `二` | 首行作根节点，其余作其子节点 |
+
+规则：
+
+- **第一行 = 知识地图名称（根节点）**：第一行不生成子节点，其余行按缩进构成节点树；
+- 若解析出多个顶层节点，除第一行外的顶层节点与第一行的子节点并列；
+- 空行忽略；`//` 开头视为注释；
+- 节点名去空白并截断到 30 字（与 `maps.title` 长度一致）；
+- `title` 缺省取第一行；同名地图返回 400；
+- 前端导入弹窗不再提供“地图名称”输入框（名称即第一行），编辑器提供缩进辅助线（每 2 字符一条）与 Tab 插入 2 空格；
+- 导入后可用 C-16 `overwrite-fs` 把 DB 树落回某个磁盘目录，或 C-17 反向同步。
+
+### C-19 `PUT /maps/{id}/outline`（TXT 大纲编辑）
+
+脑图页顶栏新增「大纲编辑」：把当前地图序列化为 TXT 大纲（第一行 = 地图名称，其后每级 2 空格缩进），
+编辑后保存即**整体替换**该地图的 `nodes`/`props`。
+
+- 仅支持 **DB 真源**地图；`fs` 模式返回 400（磁盘即事实来源，请直接改目录/文件）；
+- 第一行可与当前地图名不同：不同则同时重命名地图（同名冲突返回 400）；
+- 请求体与 C-18 相同：`{ "content": "...", "title": "可选" }`。
+
+
+
+| 接口 | 方向 | 流程（先备份，后动作） |
+|------|------|------------------------|
+| C-16 `POST /maps/{id}/overwrite-fs?confirm=true` | db → fs | ①DB 树导出 JSON 备份到 `/app/backup/linkmind/overwrite-*.json` → ②清空并重建 `fs_path` 目录（目录+md）→ ③事务内 `mode='fs'` 并清理旧 `nodes`/`props`。未传 `confirm=true` 返回 400；磁盘写失败时 DB 不变 |
+| C-17 `POST /maps/{id}/sync-to-db?force=` | fs → db | ①md 数检查（>500 需 `force=1`）+ 磁盘目录副本备份到 `/app/backup/linkmind/sync-*` → ②事务内落 `nodes`/`props` 并 `mode='db'` → ③清理磁盘冗余 md（失败仅告警） |
+
+---
+
 ## 三、待确认问题
 
 > 全部 13 项待确认问题（Q1–Q13）已提取至 **[16_待确认问题.md](./16_待确认问题.md)**，
@@ -710,8 +810,13 @@ created_at / updated_at: timestamptz
 
 | 版本 | 日期 | 变更内容 | 依据 |
 |------|------|----------|------|
-| v1.0 | 2026-11-26 | 初稿：31 项接口梳理（现有 14 + 待设计 17）+ 13 项待确认问题 | 前端源码通读 |
-| v1.1 | 2026-11-26 | 评审修正：①统计口径修正（已调用 10→12，补"现有接口合计 14"）；②请求封装约定补充错误码映射、鉴权预留、字段命名约定、RPC 风格注记；③TreeNodeProp 正式增加 `prop_id`；④FsTreeNodeProp 增加 `truncated/content_length`；⑤E-1/E-2 响应明确 `prop_id`；⑥A-11/A-12 补充分页统一建议；⑦C-6 补充互斥关系与决议前冻结标注；⑧F-3 补充路径设计建议；⑨新增"存储映射建议（PostgreSQL）"小节；⑩版本号与本变更记录 | [17_API接口评审报告.md](./17_API接口评审报告.md)（P1–P13） |
+| v1.0 | 2026-11-26 | 初稿：31 项接口梳理（现有 14 + 待设计 17）+ 13 项待确认问题 | 前端源码通读 || v1.1 | 2026-11-26 | 评审修正：①统计口径修正（已调用 10→12，补"现有接口合计 14"）；②请求封装约定补充错误码映射、鉴权预留、字段命名约定、RPC 风格注记；③TreeNodeProp 正式增加 `prop_id`；④FsTreeNodeProp 增加 `truncated/content_length`；⑤E-1/E-2 响应明确 `prop_id`；⑥A-11/A-12 补充分页统一建议；⑦C-6 补充互斥关系与决议前冻结标注；⑧F-3 补充路径设计建议；⑨新增"存储映射建议（PostgreSQL）"小节；⑩版本号与本变更记录 | [17_API接口评审报告.md](./17_API接口评审报告.md)（P1–P13） |
 | v1.2 | 2026-11-27 | 前后端联调修正：①A-11/A-12 正式改为 `Page{total,items}` + page/page_size，前端 `gitApi.log/actions` 同步；②`GitAction.id` 由 int 修正为 uuid 字符串、`GitCommit.date`/`GitAction.ts` 明确 ISO 8601；③`TreeNodeProp` 增加可选 `prop_id`（持久层主键回填）；④前端基础地址改由 `VITE_API_BASE_URL` 注入，补开发环境直连与 CORS 说明；⑤后端 CORS 由 `*` 改为显式源列表、SECRET_KEY 长度修正、Neo4j 健康检查协程泄漏修复；⑥GitPage 初始加载失败显式提示。完整记录见 [前后端联调报告.md](./前后端联调报告.md) | 联调实测（197/197） |
 | v1.4 | 2026-11-27 | 文档一致性校正：①B-2 `/fs/tree` 更正为“已封装未调用”（导入由 C-7 承担）；②统计口径修正为已调用 26 / 未调用 4 / 后端未直接调用 1；③Git 与 HTTP 封装层的文件行号锚点按当前源码校正；④Q1/Q7/Q9/Q10/Q12/Q13 状态回填；⑤C-8 去掉“建议/纯前端”旧表述。数据库初始化 SQL 同步增加 `alembic_version` 标记（详见 [19_数据库设计.md](./19_数据库设计.md)） | 全量文档扫描与源码核对 |
 | v1.3 | 2026-11-27 | 前端完成服务端持久化接入：①新增 `features/mindmap/api.ts`，封装 C-1～C-8 / D-1～D-3 / E-1～E-3 / F-1/F-2；②`store` 的 C/D/E/F CRUD 全部改为 async 调用后端，成功后以服务端整树刷新缓存；③首页启动拉取 C-1、进入脑图拉取 C-5，刷新不再丢数据；④笔记页按 `prop_id` 调 F-1/F-2；⑤导入改走 C-7 后端扫描落库、导出改走 C-8；⑥移除 `zustand/persist` 与本地种子数据。API 契约本身无变更。详见 [09_前端开发联调指南.md](./09_前端开发联调指南.md) 第 11.3 节 | store 集成实测（10/10） |
+| v1.5 | 2026-12-01 | 引入 fs/db 双模式：①`maps` 表新增 `mode`/`fs_path`/`sync_at`（Alembic `0002_maps_mode`）；②C-7 增加 `mode`/`force`，fs 模式只注册根目录、不写 nodes/props；③fs 模式节点/属性改为磁盘读写，id 采用 base64url 合成（`fs-dir-*`/`fs-doc-*`），避免路径 `/` 破坏路由；④新增 `PUT /docs/write`、`POST /maps/{id}/overwrite-fs`、`POST /maps/{id}/sync-to-db`；⑤导入弹窗改为直接浏览 `KNOWLEDGE_ROOT`，不再强制先登记 Git 仓库；⑥E-1/E-2 的 `note` 改为可选。后端 pytest 21/21、前端 tsc/build 通过，8080 链路实测导入/建节点/改名/建文档/读改写笔记通过 | 实现与联调实测 |
+| v1.6 | 2026-11-30 | 历史数据兼容修复：①新增 `0003_backfill_map_mode`，把 `mode='fs'` 但 `fs_path` 为空的历史地图回填为 `db`；②C-1 列表项正确回传 `mode`/`fs_path`（此前默认值恒为 `fs`）；③C-5 增加护栏——`fs` 模式且 `fs_path` 为空时返回 `tree_unavailable=true`，不再回退扫描 `KNOWLEDGE_ROOT` 根目录；④`001_init.sql` 种子示例显式写 `mode='db'` | 数据库排查 |
+| v1.7 | 2026-11-30 | 新增 **C-18 `POST /maps/import-text`**：导入弹窗增加「TXT 文本」页签，支持选择 `.txt`/`.md` 文件或粘贴大纲文本，按缩进大纲 / Markdown 列表 / Markdown 标题解析为节点树并落库（DB 真源）；首页卡片新增 `DB 真源` / `磁盘真源` 标签，两种模式地图并列展示。新增解析单测 5 例，后端 pytest 26/26 | 功能实现 |
+| v1.8 | 2026-12-01 | 大纲语义调整与双向编辑：①C-18 **第一行 = 知识地图名称**，不再生成同名子节点；②新增 **C-19 `PUT /maps/{id}/outline`**（仅 DB 真源），脑图顶栏「大纲编辑」以相同格式整体替换结构；③导入弹窗 TXT 面板改为拖拽/选择文件区 + 分段式页签，重新设计样式 | 功能实现 |
+| v1.9 | 2026-12-01 | 大纲编辑器体验优化：①两处 textarea 增加缩进辅助线（每 2 字符一条竖线，随内容滚动）；②Tab 键插入 2 空格而非跳出输入框；③移除导入弹窗的“地图名称”输入框（名称即第一行） | 交互优化 |
+| v1.10 | 2026-12-01 | 目录浏览支持自定义根目录：①B-1 `GET /fs/dirs` 新增 `root` 参数（浏览根目录绝对路径，缺省 KNOWLEDGE_ROOT），响应新增 `root` 字段；②fs 路径解析统一走 `_abs`，支持绝对路径，新增 `FS_BROWSE_ROOTS` 白名单（为空=不限制）；③C-7 导入 `path` 支持服务器绝对路径，`fs_path` 可为绝对路径，节点/属性/笔记操作同样兼容；④导入弹窗增加根目录栏（切换/默认根目录）与文件夹打开/关闭图标，修复页签按钮贴边 | 功能实现与实测 |

@@ -1,13 +1,17 @@
 """知识地图聚合域 ORM：maps / nodes / props（docs/18 四）。
 
 - 'ROOT' 为前端虚拟根节点，不落库：地图级属性 node_id 为 null；
-- 删除地图/节点依靠 FK ondelete CASCADE 级联清理。
+- 删除地图/节点依靠 FK ondelete CASCADE 级联清理；
+- 双模式（maps.mode）：fs=磁盘真源 / db=DB 真源。fs 模式下 nodes/props
+  表保持 schema 但不再读写；db 模式沿用旧的 DB 树语义。
 """
 
 import uuid
+from datetime import datetime
 
 from sqlalchemy import (
     Boolean,
+    DateTime,
     ForeignKey,
     Index,
     Integer,
@@ -22,6 +26,8 @@ from app.db.base import Base, TimestampMixin, uuid_pk
 
 
 class MapModel(TimestampMixin, Base):
+    """知识地图根注册。fs 模式下是目录注册记录；db 模式下是节点树根。"""
+
     __tablename__ = "maps"
 
     id: Mapped[uuid.UUID] = uuid_pk()
@@ -31,6 +37,15 @@ class MapModel(TimestampMixin, Base):
         PG_UUID(as_uuid=True),
         ForeignKey("git_repos.id", ondelete="SET NULL"),
     )
+    # ---- 双模式（0002_maps_mode） ----
+    mode: Mapped[str] = mapped_column(
+        String(8), server_default=text("'fs'"), default="fs", nullable=False
+    )
+    # fs 模式：磁盘目录相对 KNOWLEDGE_ROOT 的路径（必填）
+    # db 模式：覆盖磁盘的目标路径（可选）
+    fs_path: Mapped[str | None] = mapped_column(String(1024))
+    # 最后一次 fs↔db 模式切换 / 同步的时间戳
+    sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     nodes: Mapped[list["NodeModel"]] = relationship(
         back_populates="map", cascade="all, delete-orphan"
@@ -41,9 +56,10 @@ class MapModel(TimestampMixin, Base):
 
 
 class NodeModel(TimestampMixin, Base):
+    """DB 真源模式下的脑图节点树。fs 模式下**不读写**此表。"""
+
     __tablename__ = "nodes"
     __table_args__ = (
-        # 同级不重名：一级（parent_id IS NULL）与子级分别建部分唯一索引
         Index(
             "ux_nodes_root_name",
             "map_id",
@@ -67,7 +83,6 @@ class NodeModel(TimestampMixin, Base):
         ForeignKey("maps.id", ondelete="CASCADE"),
         nullable=False,
     )
-    # null = 一级节点
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
         ForeignKey("nodes.id", ondelete="CASCADE"),
@@ -79,7 +94,7 @@ class NodeModel(TimestampMixin, Base):
 
 
 class PropModel(TimestampMixin, Base):
-    """属性/笔记：prop_id 为主键（Q12 决策），node_id null = 地图级（前端 ROOT）。"""
+    """DB 真源模式下的属性/笔记。fs 模式下**不读写**此表。"""
 
     __tablename__ = "props"
     __table_args__ = (Index("ix_props_map_node", "map_id", "node_id"),)
