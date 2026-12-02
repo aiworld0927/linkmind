@@ -17,7 +17,7 @@ export function SideDrawer(): JSX.Element {
 
   if (!map) return <div id="side" />;
   const info = selectInfo(map, selectedId);
-  const title = info ? info.name : '节点属性';
+  const title = info ? info.name : '节点文档';
 
   const handleAddProp = (): void => {
     if (!info) return;
@@ -66,7 +66,7 @@ export function SideDrawer(): JSX.Element {
             )}
 
             <h4>
-              属性列表（{info.props.length}）
+              文档列表（{info.props.length}）
             </h4>
             {info.props.length ? (
               info.props.map((p, i) => (
@@ -99,12 +99,12 @@ export function SideDrawer(): JSX.Element {
               ))
             ) : (
               <div className="empty" style={{ padding: '14px 0' }}>
-                暂无属性，点击下方按钮新增
+                暂无文档，点击下方按钮新建
               </div>
             )}
 
             <button className="mini wide" onClick={handleAddProp}>
-              ＋ 新增属性
+              ＋ 新建文档
             </button>
             <div className="pTip">
               右键节点可新增子节点、修改或删除节点
@@ -145,8 +145,8 @@ function PropCard({
   return (
     <div className="prop">
       <div className="prop-hd">
-        <b title={prop.label}>{prop.label || '属性'}</b>
-        <a onClick={onOpenNote}>{prop.doc ? '打开文档' : '打开笔记'} →</a>
+        <b title={prop.label}>{prop.label || '文档'}</b>
+        <a onClick={onOpenNote}>打开文档 →</a>
       </div>
       <div className="prop-note" title={summary}>
         {summary}

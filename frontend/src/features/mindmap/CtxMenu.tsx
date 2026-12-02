@@ -78,7 +78,7 @@ export function CtxMenu({ views }: { views: NodeViewModel[] | undefined }): JSX.
           useAppStore.setState({ sideOpen: true });
         }}
       >
-        属性编辑
+        文档管理
       </button>
     </div>
   );

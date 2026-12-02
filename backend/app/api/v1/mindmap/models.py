@@ -26,12 +26,25 @@ from app.db.base import Base, TimestampMixin, uuid_pk
 
 
 class MapModel(TimestampMixin, Base):
-    """知识地图根注册。fs 模式下是目录注册记录；db 模式下是节点树根。"""
+    """知识地图根注册。fs 模式下是目录注册记录；db 模式下是节点树根。
+
+    软删除（回收站）：deleted_at 非空表示已删除、仅在回收站可见；
+    title 的唯一性只约束未删除行（部分唯一索引 ux_maps_title_active）。
+    """
 
     __tablename__ = "maps"
+    __table_args__ = (
+        Index(
+            "ux_maps_title_active",
+            "title",
+            unique=True,
+            postgresql_where=text("deleted_at IS NULL"),
+        ),
+        Index("ix_maps_deleted_at", "deleted_at"),
+    )
 
     id: Mapped[uuid.UUID] = uuid_pk()
-    title: Mapped[str] = mapped_column(String(30), unique=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(30), nullable=False)
     desc: Mapped[str] = mapped_column(String(80), server_default=text("''"), default="", nullable=False)
     repo_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True),
@@ -46,6 +59,8 @@ class MapModel(TimestampMixin, Base):
     fs_path: Mapped[str | None] = mapped_column(String(1024))
     # 最后一次 fs↔db 模式切换 / 同步的时间戳
     sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 软删除时间（非空 = 已在回收站）
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     nodes: Mapped[list["NodeModel"]] = relationship(
         back_populates="map", cascade="all, delete-orphan"
@@ -89,6 +104,8 @@ class NodeModel(TimestampMixin, Base):
     )
     name: Mapped[str] = mapped_column(String(30), nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, server_default=text("0"), default=0, nullable=False)
+    # 软删除时间（随所属地图一起标记）
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     map: Mapped[MapModel] = relationship(back_populates="nodes")
 
@@ -121,5 +138,7 @@ class PropModel(TimestampMixin, Base):
         Boolean, server_default=text("false"), default=False, nullable=False
     )
     doc_path: Mapped[str | None] = mapped_column(String(1024))
+    # 软删除时间（随所属地图一起标记）
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     map: Mapped[MapModel] = relationship(back_populates="props")

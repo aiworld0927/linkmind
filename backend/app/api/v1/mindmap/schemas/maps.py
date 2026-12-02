@@ -73,6 +73,19 @@ class MapSummaryOut(BaseModel):
     fs_path: str | None = None
 
 
+class MapTrashOut(BaseModel):
+    """回收站地图（C-20）：软删除后的地图摘要。"""
+
+    id: str
+    title: str
+    desc: str | None = None
+    node_count: int = 0
+    prop_count: int = 0
+    mode: str = "fs"
+    fs_path: str | None = None
+    deleted_at: datetime | None = None
+
+
 class MapExportOut(BaseModel):
     """C-8 导出（exportedAt 保持契约 camelCase 输出）。"""
 

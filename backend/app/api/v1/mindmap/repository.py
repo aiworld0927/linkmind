@@ -16,31 +16,53 @@ class MindmapRepository:
 
     # ------------------------------------------------------------- maps
     async def list_maps(self, keyword: str | None = None) -> list[MapModel]:
-        stmt = select(MapModel).order_by(MapModel.created_at)
+        """未删除的地图（回收站中的行不返回）。"""
+        stmt = select(MapModel).where(MapModel.deleted_at.is_(None)).order_by(MapModel.created_at)
         if keyword:
             stmt = stmt.where(MapModel.title.ilike(f"%{keyword}%"))
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
 
-    async def get_map(self, map_id: uuid.UUID) -> MapModel | None:
-        return await self.session.get(MapModel, map_id)
+    async def list_deleted_maps(self) -> list[MapModel]:
+        """回收站列表：按删除时间倒序。"""
+        result = await self.session.execute(
+            select(MapModel)
+            .where(MapModel.deleted_at.is_not(None))
+            .order_by(MapModel.deleted_at.desc())
+        )
+        return list(result.scalars().all())
+
+    async def get_map(
+        self, map_id: uuid.UUID, include_deleted: bool = False
+    ) -> MapModel | None:
+        stmt = select(MapModel).where(MapModel.id == map_id)
+        if not include_deleted:
+            stmt = stmt.where(MapModel.deleted_at.is_(None))
+        result = await self.session.execute(stmt)
+        return result.scalar_one_or_none()
 
     async def get_map_by_title(self, title: str) -> MapModel | None:
+        """按标题查未删除地图（与部分唯一索引 ux_maps_title_active 一致）。"""
         result = await self.session.execute(
-            select(MapModel).where(MapModel.title == title)
+            select(MapModel).where(
+                MapModel.title == title, MapModel.deleted_at.is_(None)
+            )
         )
         return result.scalar_one_or_none()
 
-    async def node_counts(self) -> dict[uuid.UUID, int]:
-        result = await self.session.execute(
-            select(NodeModel.map_id, func.count()).group_by(NodeModel.map_id)
-        )
+    async def node_counts(self, include_deleted: bool = False) -> dict[uuid.UUID, int]:
+        """按地图统计节点数；默认不含软删除行（回收站统计时传 include_deleted=True）。"""
+        stmt = select(NodeModel.map_id, func.count())
+        if not include_deleted:
+            stmt = stmt.where(NodeModel.deleted_at.is_(None))
+        result = await self.session.execute(stmt.group_by(NodeModel.map_id))
         return {row[0]: int(row[1]) for row in result.all()}
 
-    async def prop_counts(self) -> dict[uuid.UUID, int]:
-        result = await self.session.execute(
-            select(PropModel.map_id, func.count()).group_by(PropModel.map_id)
-        )
+    async def prop_counts(self, include_deleted: bool = False) -> dict[uuid.UUID, int]:
+        stmt = select(PropModel.map_id, func.count())
+        if not include_deleted:
+            stmt = stmt.where(PropModel.deleted_at.is_(None))
+        result = await self.session.execute(stmt.group_by(PropModel.map_id))
         return {row[0]: int(row[1]) for row in result.all()}
 
     async def create_map(
@@ -83,8 +105,45 @@ class MindmapRepository:
         await self.session.execute(stmt)
         return await self.session.get(MapModel, map_id)  # type: ignore[return-value]
 
-    async def delete_map(self, map_id: uuid.UUID) -> None:
+    async def soft_delete_map(self, map_id: uuid.UUID, when: datetime) -> None:
+        """软删除：地图及其 nodes/props 全部标记 deleted_at（不移除行）。"""
+        await self.session.execute(
+            update(MapModel)
+            .where(MapModel.id == map_id, MapModel.deleted_at.is_(None))
+            .values(deleted_at=when)
+        )
+        await self.session.execute(
+            update(NodeModel)
+            .where(NodeModel.map_id == map_id, NodeModel.deleted_at.is_(None))
+            .values(deleted_at=when)
+        )
+        await self.session.execute(
+            update(PropModel)
+            .where(PropModel.map_id == map_id, PropModel.deleted_at.is_(None))
+            .values(deleted_at=when)
+        )
+
+    async def hard_delete_map(self, map_id: uuid.UUID) -> None:
+        """物理删除地图（回收站「永久删除」），nodes/props 由 FK CASCADE 清理。"""
         await self.session.execute(delete(MapModel).where(MapModel.id == map_id))
+
+    async def restore_map(self, map_id: uuid.UUID) -> None:
+        """从回收站恢复：把 maps/nodes/props 的 deleted_at 置为 NULL。"""
+        await self.session.execute(
+            update(MapModel)
+            .where(MapModel.id == map_id, MapModel.deleted_at.is_not(None))
+            .values(deleted_at=None)
+        )
+        await self.session.execute(
+            update(NodeModel)
+            .where(NodeModel.map_id == map_id, NodeModel.deleted_at.is_not(None))
+            .values(deleted_at=None)
+        )
+        await self.session.execute(
+            update(PropModel)
+            .where(PropModel.map_id == map_id, PropModel.deleted_at.is_not(None))
+            .values(deleted_at=None)
+        )
 
     async def purge_nodes_and_props(self, map_id: uuid.UUID) -> None:
         """清理旧 DB 树（mode 切换 / 覆盖磁盘前调用）。"""
@@ -98,20 +157,26 @@ class MindmapRepository:
         return await self.session.get(GitRepoModel, repo_id)
 
     # ------------------------------------------------------------- nodes（保留，db 模式用）
-    async def list_nodes(self, map_id: uuid.UUID) -> list[NodeModel]:
+    async def list_nodes(
+        self, map_id: uuid.UUID, include_deleted: bool = False
+    ) -> list[NodeModel]:
+        stmt = select(NodeModel).where(NodeModel.map_id == map_id)
+        if not include_deleted:
+            stmt = stmt.where(NodeModel.deleted_at.is_(None))
         result = await self.session.execute(
-            select(NodeModel)
-            .where(NodeModel.map_id == map_id)
-            .order_by(NodeModel.sort_order, NodeModel.created_at)
+            stmt.order_by(NodeModel.sort_order, NodeModel.created_at)
         )
         return list(result.scalars().all())
 
-    async def get_node(self, map_id: uuid.UUID, node_id: uuid.UUID) -> NodeModel | None:
-        result = await self.session.execute(
-            select(NodeModel).where(
-                NodeModel.map_id == map_id, NodeModel.id == node_id
-            )
+    async def get_node(
+        self, map_id: uuid.UUID, node_id: uuid.UUID, include_deleted: bool = False
+    ) -> NodeModel | None:
+        stmt = select(NodeModel).where(
+            NodeModel.map_id == map_id, NodeModel.id == node_id
         )
+        if not include_deleted:
+            stmt = stmt.where(NodeModel.deleted_at.is_(None))
+        result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def find_sibling(
@@ -175,20 +240,24 @@ class MindmapRepository:
         await self.session.execute(delete(NodeModel).where(NodeModel.map_id == map_id))
 
     # ------------------------------------------------------------- props（保留，db 模式用）
-    async def list_props(self, map_id: uuid.UUID) -> list[PropModel]:
-        result = await self.session.execute(
-            select(PropModel)
-            .where(PropModel.map_id == map_id)
-            .order_by(PropModel.created_at)
-        )
+    async def list_props(
+        self, map_id: uuid.UUID, include_deleted: bool = False
+    ) -> list[PropModel]:
+        stmt = select(PropModel).where(PropModel.map_id == map_id)
+        if not include_deleted:
+            stmt = stmt.where(PropModel.deleted_at.is_(None))
+        result = await self.session.execute(stmt.order_by(PropModel.created_at))
         return list(result.scalars().all())
 
-    async def get_prop(self, map_id: uuid.UUID, prop_id: uuid.UUID) -> PropModel | None:
-        result = await self.session.execute(
-            select(PropModel).where(
-                PropModel.map_id == map_id, PropModel.id == prop_id
-            )
+    async def get_prop(
+        self, map_id: uuid.UUID, prop_id: uuid.UUID, include_deleted: bool = False
+    ) -> PropModel | None:
+        stmt = select(PropModel).where(
+            PropModel.map_id == map_id, PropModel.id == prop_id
         )
+        if not include_deleted:
+            stmt = stmt.where(PropModel.deleted_at.is_(None))
+        result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
     async def create_prop(

@@ -5,7 +5,7 @@ import HomePage from '@/pages/HomePage';
 import MindMapPage from '@/pages/MindMapPage';
 import GitPage from '@/pages/GitPage';
 import NotePage from '@/pages/NotePage';
-import Modals from '@/features/mindmap/Modals';
+import Modals, { confirmSwitchMapMode } from '@/features/mindmap/Modals';
 import { useAppStore } from '@/store';
 
 /**
@@ -26,6 +26,8 @@ function TopBar(): JSX.Element {
   const openModal = useAppStore((s) => s.openModal);
   const exportMaps = useAppStore((s) => s.exportMaps);
   const logOp = useAppStore((s) => s.logOp);
+  /** 当前脑图（用于顶栏模式切换按钮；未进入地图时为 null） */
+  const activeMap = useAppStore((s) => s.maps.find((m) => m.id === s.activeMapId) ?? null);
 
   const isMindMap = location.pathname.startsWith('/map/');
 
@@ -103,6 +105,13 @@ function TopBar(): JSX.Element {
           <button className="mini" onClick={doExport}>
             导出
           </button>
+          <button
+            className="mini"
+            title="查看已删除的知识地图，可永久删除"
+            onClick={() => openModal({ kind: 'trash' })}
+          >
+            回收站
+          </button>
           <button className="mini" onClick={() => toggleLog()}>
             操作记录
           </button>
@@ -151,6 +160,15 @@ function TopBar(): JSX.Element {
           >
             大纲编辑
           </button>
+          {activeMap && (
+            <button
+              className="mini"
+              title="在 DB真源 与 磁盘真源 之间切换（覆盖操作，需二次确认）"
+              onClick={() => confirmSwitchMapMode(activeMap)}
+            >
+              {activeMap.mode === 'fs' ? '切换为 DB真源' : '切换为磁盘真源'}
+            </button>
+          )}
           <button className="mini" onClick={() => zoom(1.2)}>
             放大
           </button>
@@ -164,7 +182,7 @@ function TopBar(): JSX.Element {
               openSide();
             }}
           >
-            节点属性
+            节点文档
           </button>
         </div>
       )}

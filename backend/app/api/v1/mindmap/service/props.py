@@ -1,7 +1,8 @@
-"""模块 E：属性与文档编辑业务逻辑（node_id='ROOT' → 地图级属性）。
+"""模块 E：文档（属性）与正文编辑业务逻辑（node_id='ROOT' → 地图级文档）。
 
 双模式（0002_maps_mode）分发：
-  fs：touch_md / mv / rm_file（磁盘文件操作），只支持 doc=true 的 .md 属性
+  fs：touch_md / mv / rm_file（磁盘文件操作）。fs 模式没有「自定义属性」概念，
+      每个属性就是一篇 md 文档，正文在笔记编辑页维护
   db：沿用旧 DB props 表语义
 """
 
@@ -34,22 +35,18 @@ class PropsService:
         self.session = session
         self.repo = MindmapRepository(session)
 
-    # ------------------------------------------------------------- E-1 新增属性
+    # ------------------------------------------------------------- E-1 新增文档
     async def create_prop(self, map_id: uuid.UUID, node_id: str, payload):
         map_row = await require_map(self.repo, map_id)
 
         if map_row.mode == "fs":
-            # fs 模式下：只允许 doc=true 的 md 文档属性
-            # payload.label → 自动补 .md 后缀（不带后缀时）
-            # fs_path：map_row.fs_path + 子节点路径 + label.md
+            # fs 模式下「新增属性」等价于「新建 md 文档」：
+            #   label → 自动补 .md 后缀（不带后缀时）
+            #   正文统一在笔记编辑页维护，这里忽略 payload.note（创建空文件）
+            #   fs_path：map_row.fs_path + 子节点路径 + label.md
             label = clean_name(payload.label)
             if not label.endswith(".md"):
                 label = label + ".md"
-            # 不允许自定义非 doc 属性（fs 模式没有对应磁盘物）
-            doc_flag = getattr(payload, "doc", False)
-            if not doc_flag and getattr(payload, "note", None) and getattr(payload.note, "c", ""):
-                # 手写非 doc 属性 → 400
-                raise BadRequestError("fs 模式只支持 md 文档属性，请切换到 DB 模式后可使用自定义属性")
 
             parent_dir_rel = await self._resolve_fs_node_dir(map_row, node_id)
             base = parent_dir_rel or (map_row.fs_path or "")
@@ -82,12 +79,12 @@ class PropsService:
         await self.session.commit()
         return prop_out(row)
 
-    # ------------------------------------------------------------- E-2 编辑属性
+    # ------------------------------------------------------------- E-2 重命名文档
     async def update_prop(self, map_id: uuid.UUID, node_id: str, prop_id: str, payload):
         map_row = await require_map(self.repo, map_id)
 
         if map_row.mode == "fs":
-            # fs 模式：只支持 label 改名（= mv .md 文件）；自定义非 doc 属性 → 400
+            # fs 模式：只支持 label 改名（= mv .md 文件）；正文在笔记编辑页维护
             old_path = self._parse_fs_doc_path(prop_id)
             if not old_path:
                 raise BadRequestError(f"fs 模式下 prop_id 应为 fs-doc-xxx 格式，当前 {prop_id}")
@@ -118,7 +115,7 @@ class PropsService:
         await self.session.commit()
         return prop_out(prop)
 
-    # ------------------------------------------------------------- E-3 删除属性
+    # ------------------------------------------------------------- E-3 删除文档
     async def delete_prop(self, map_id: uuid.UUID, node_id: str, prop_id: str) -> None:
         map_row = await require_map(self.repo, map_id)
 

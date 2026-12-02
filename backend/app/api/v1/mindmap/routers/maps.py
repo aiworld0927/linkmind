@@ -13,6 +13,7 @@ from app.api.v1.mindmap.schemas.maps import (
     MapOut,
     MapOutlineIn,
     MapSummaryOut,
+    MapTrashOut,
     MapUpdateIn,
     TreeSaveIn,
 )
@@ -92,19 +93,64 @@ async def delete_map(
     session: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
 ):
-    """C-4 删除地图（级联删除节点与属性）。"""
-    await _service(session).delete_map(map_id)
-    return ok(RemovedOut(), msg="已删除地图")
+    """C-4 删除地图 → 移入回收站（软删除，不物理清理）。
+
+    执行顺序按数据源模式区分（详见 service.delete_map）：
+      fs：同步到 DB真源 → 标记 DB 行无效 → 删除磁盘文件；
+      db：删除磁盘文件 → 标记 DB 行无效。
+    """
+    msg = await _service(session).delete_map(map_id)
+    return ok(RemovedOut(), msg=msg)
+
+
+@maps_router.get("/trash", response_model=ApiResponse[list[MapTrashOut]])
+async def list_trash(
+    session: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    """C-20 回收站列表：返回已软删除的知识地图。"""
+    return ok(await _service(session).list_trash())
+
+
+@maps_router.delete("/{map_id}/purge", response_model=ApiResponse[RemovedOut])
+async def purge_map(
+    map_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    """C-21 永久删除：物理清理回收站中的地图及其节点/文档数据。"""
+    await _service(session).purge_map(map_id)
+    return ok(RemovedOut(), msg="已永久删除")
+
+
+@maps_router.post("/{map_id}/restore", response_model=ApiResponse[MapOut])
+async def restore_map(
+    map_id: uuid.UUID,
+    session: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    """C-22 回收站「取消删除」：恢复软删除标记。
+
+    fs 模式下会把 DB 无效数据重新写回磁盘目录（删除时磁盘已被清理）；
+    标题冲突时自动加后缀 `(2)`、`(3)`。
+    """
+    return ok(await _service(session).restore_map(map_id), msg="已恢复")
 
 
 @maps_router.get("/{map_id}/tree", response_model=ApiResponse[MapOut])
 async def get_tree(
     map_id: uuid.UUID,
+    allow_deleted: bool = Query(False, description="允许读取回收站中的软删除地图（只读）"),
     session: AsyncSession = Depends(get_db),
     _user=Depends(get_current_user),
 ):
-    """C-5 查询整棵地图树。"""
-    return ok(await _service(session).get_tree(map_id))
+    """C-5 查询整棵地图树。
+
+    `allow_deleted=true` 时允许读取回收站中的软删除地图：
+      - fs：磁盘目录若已被删除则返回 `tree_unavailable`；
+      - db：直接从已软删除的 nodes/props 重建整棵树。
+    """
+    return ok(await _service(session).get_tree(map_id, allow_deleted=allow_deleted))
 
 
 @maps_router.put("/{map_id}/tree", response_model=ApiResponse[MapOut])

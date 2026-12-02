@@ -49,7 +49,9 @@ export function MindMapPage(): JSX.Element {
   const doFit = (): void => {
     const stage = document.getElementById('stage');
     const state = useAppStore.getState();
-    const currentMap = state.maps.find((m) => m.id === state.activeMapId);
+    const currentMap =
+      state.maps.find((m) => m.id === state.activeMapId) ??
+      (state.trashPreview?.id === state.activeMapId ? state.trashPreview : null);
     if (!stage || !currentMap || !currentMap.loaded) return;
     const cr = stage.getBoundingClientRect();
     if (!cr.width || !cr.height) return;

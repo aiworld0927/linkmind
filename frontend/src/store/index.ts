@@ -42,13 +42,19 @@ export interface OutlineModalState {
   kind: 'outline';
 }
 
+/** 回收站：查看已软删除地图并永久删除 */
+export interface TrashModalState {
+  kind: 'trash';
+}
+
 export type ModalState =
   | MapModalState
   | NodeModalState
   | PropModalState
   | PickerModalState
   | RepoModalState
-  | OutlineModalState;
+  | OutlineModalState
+  | TrashModalState;
 
 export interface LogEntry {
   t: string;
@@ -130,6 +136,11 @@ function summaryToMap(item: MapSummary): TreeMap {
 // ---------- Store ----------
 interface StoreState {
   maps: TreeMap[];
+  /**
+   * 回收站预览地图：从回收站「打开脑图」时加载的已删除地图。
+   * 与 maps 分开存放，避免已删除地图出现在首页未删除列表中。
+   */
+  trashPreview: TreeMap | null;
   activeMapId: string | null;
   collapsed: Set<string>;
   selectedId: string | null;
@@ -171,8 +182,8 @@ interface StoreState {
 
   // —— 服务端数据加载 ——
   loadMaps: (keyword?: string) => Promise<void>;
-  ensureTree: (mapId: string) => Promise<TreeMap | null>;
-  refreshTree: (mapId: string) => Promise<TreeMap | null>;
+  ensureTree: (mapId: string, allow_deleted?: boolean) => Promise<TreeMap | null>;
+  refreshTree: (mapId: string, allow_deleted?: boolean) => Promise<TreeMap | null>;
 
   // —— 地图 CRUD（全部走后端落库）——
   createMap: (title: string, desc?: string) => Promise<TreeMap>;
@@ -186,14 +197,20 @@ interface StoreState {
   importText: (payload: ImportTextPayload) => Promise<TreeMap>;
   /** C-19 用 TXT 大纲整体替换当前地图结构（仅 DB 真源） */
   updateOutline: (mapId: string, payload: ImportTextPayload) => Promise<TreeMap>;
+  /** C-16 DB真源 → 磁盘真源：DB 树写回磁盘并切换模式 */
+  switchToFs: (mapId: string) => Promise<TreeMap>;
+  /** C-17 磁盘真源 → DB真源：磁盘结构/文档覆盖数据库并切换模式 */
+  switchToDb: (mapId: string) => Promise<TreeMap>;
+  /** C-22 回收站「取消删除」：恢复软删除标记；fs 模式会把 DB 数据重新写回磁盘目录 */
+  restoreMap: (mapId: string) => Promise<TreeMap>;
 
   // —— 节点 CRUD ——
   addNode: (parentId: string, name: string) => Promise<TreeNode>;
   renameNode: (nodeId: string, name: string) => Promise<void>;
   deleteNode: (nodeId: string) => Promise<void>;
 
-  // —— 属性 CRUD ——
-  addProp: (nodeId: string, prop: { label: string; note: NotePayload }) => Promise<void>;
+  // —— 文档（属性）CRUD ——
+  addProp: (nodeId: string, prop: { label: string; note: NotePayload }) => Promise<TreeNodeProp>;
   updateProp: (nodeId: string, idx: number, prop: TreeNodeProp) => Promise<void>;
   deleteProp: (nodeId: string, idx: number) => Promise<void>;
 
@@ -219,13 +236,14 @@ export const useAppStore = create<StoreState>((set, get) => {
     });
   };
 
-  /** 用服务端返回的整树替换本地缓存 */
+  /** 用服务端返回的整树替换本地缓存（正常地图；同时清空回收站预览） */
   const applyTree = (map: TreeMap): void => {
     const next = withCounts(map);
     set((s) => {
       const exists = s.maps.some((m) => m.id === next.id);
       return {
         maps: exists ? s.maps.map((m) => (m.id === next.id ? next : m)) : [...s.maps, next],
+        trashPreview: null,
         treeError: null,
       };
     });
@@ -233,6 +251,7 @@ export const useAppStore = create<StoreState>((set, get) => {
 
   return {
     maps: [],
+    trashPreview: null,
     activeMapId: null,
     collapsed: new Set<string>(),
     selectedId: null,
@@ -251,7 +270,7 @@ export const useAppStore = create<StoreState>((set, get) => {
 
     // 视图
     enterMap: (mapId) => {
-      set({
+      set((s) => ({
         activeMapId: mapId,
         collapsed: new Set<string>(),
         selectedId: null,
@@ -259,7 +278,9 @@ export const useAppStore = create<StoreState>((set, get) => {
         ctxMenu: null,
         sideOpen: false,
         view: { k: 1, x: 24, y: 24 },
-      });
+        // 仅保留当前地图的回收站预览；进入普通地图时清空
+        trashPreview: s.trashPreview?.id === mapId ? s.trashPreview : null,
+      }));
     },
     setActiveMap: (mapId) => {
       set({ activeMapId: mapId });
@@ -272,6 +293,8 @@ export const useAppStore = create<StoreState>((set, get) => {
         ctxMenu: null,
         sideOpen: false,
         searchKeyword: '',
+        // 回到首页时丢弃回收站预览，保证已删除地图不会混入正常列表
+        trashPreview: null,
       });
     },
     toggleCollapse: (id) => {
@@ -363,16 +386,26 @@ export const useAppStore = create<StoreState>((set, get) => {
       }
     },
 
-    ensureTree: async (mapId) => {
+    ensureTree: async (mapId, allow_deleted = false) => {
+      // 回收站预览中的地图：直接复用预览数据，避免普通请求 404 覆盖页面
+      if (!allow_deleted && get().trashPreview?.id === mapId) {
+        return get().trashPreview;
+      }
       const cached = get().maps.find((m) => m.id === mapId);
-      if (cached?.loaded) return cached;
-      return get().refreshTree(mapId);
+      if (cached?.loaded && !allow_deleted) return cached;
+      return get().refreshTree(mapId, allow_deleted);
     },
 
-    refreshTree: async (mapId) => {
+    refreshTree: async (mapId, allow_deleted = false) => {
       set({ treeLoading: true, treeError: null });
       try {
-        const { data } = await mindmapApi.getTree(mapId);
+        const { data } = await mindmapApi.getTree(mapId, allow_deleted);
+        if (allow_deleted) {
+          // 回收站预览：只写入 trashPreview，不进入 maps 正常列表
+          const preview = withCounts(data);
+          set({ trashPreview: preview, treeLoading: false, treeError: null });
+          return preview;
+        }
         applyTree(data);
         set({ treeLoading: false });
         return withCounts(data);
@@ -444,6 +477,42 @@ export const useAppStore = create<StoreState>((set, get) => {
       return map;
     },
 
+    // ---------------- 数据源模式切换（C-16 / C-17） ----------------
+    switchToFs: async (mapId) => {
+      const { data } = await mindmapApi.overwriteFs(mapId);
+      const map = withCounts(data);
+      applyTree(map);
+      // 节点/文档 id 从 DB 主键变为 fs 合成 id，清空选中与折叠态避免指向失效节点
+      set({ selectedId: null, collapsed: new Set<string>(), ctxMenu: null, sideOpen: false });
+      logOp(`切换为磁盘真源：${map.title}`);
+      return map;
+    },
+
+    switchToDb: async (mapId) => {
+      const { data } = await mindmapApi.syncToDb(mapId);
+      const map = withCounts(data);
+      applyTree(map);
+      set({ selectedId: null, collapsed: new Set<string>(), ctxMenu: null, sideOpen: false });
+      logOp(`切换为 DB真源：${map.title}`);
+      return map;
+    },
+
+    // ---------------- 回收站操作 ----------------
+    restoreMap: async (mapId) => {
+      const { data } = await mindmapApi.restoreMap(mapId);
+      const map = withCounts(data);
+      applyTree(map);
+      // 刷新首页地图列表（确保已恢复地图重新出现在首页，且不再在回收站）
+      set((s) => ({
+        maps: s.maps.some((m) => m.id === map.id)
+          ? s.maps.map((m) => (m.id === map.id ? { ...map, loaded: true } : m))
+          : [...s.maps, { ...map, loaded: true }],
+      }));
+      set({ selectedId: null, collapsed: new Set<string>(), ctxMenu: null, sideOpen: false });
+      logOp(`从回收站恢复：${map.title}`);
+      return map;
+    },
+
     // ---------------- 节点 CRUD ----------------
     addNode: async (parentId, name) => {
       const mapId = get().activeMapId;
@@ -475,13 +544,18 @@ export const useAppStore = create<StoreState>((set, get) => {
       logOp('删除节点');
     },
 
-    // ---------------- 属性 CRUD ----------------
+    // ---------------- 文档（属性）CRUD ----------------
     addProp: async (nodeId, prop) => {
       const mapId = get().activeMapId;
       if (!mapId) throw new Error('请先进入一张知识地图');
-      await mindmapApi.createProp(mapId, nodeId, { label: prop.label, note: prop.note });
+      // 返回创建结果（含 prop_id），供调用方跳转到新文档编辑页
+      const { data } = await mindmapApi.createProp(mapId, nodeId, {
+        label: prop.label,
+        note: prop.note,
+      });
       await get().refreshTree(mapId);
-      logOp(`新增属性：${prop.label}`);
+      logOp(`新建文档：${prop.label}`);
+      return data;
     },
 
     updateProp: async (nodeId, idx, prop) => {
@@ -536,11 +610,13 @@ export const useAppStore = create<StoreState>((set, get) => {
   };
 });
 
-/** 辅助：根据 id 拿当前 active 的地图 */
+/** 辅助：根据 id 拿当前 active 的地图（含回收站预览） */
 export function useActiveMap(): TreeMap | null {
   return useAppStore((s) => {
     if (!s.activeMapId) return null;
-    return s.maps.find((m) => m.id === s.activeMapId) ?? null;
+    const active = s.maps.find((m) => m.id === s.activeMapId);
+    if (active) return active;
+    return s.trashPreview?.id === s.activeMapId ? s.trashPreview : null;
   });
 }
 

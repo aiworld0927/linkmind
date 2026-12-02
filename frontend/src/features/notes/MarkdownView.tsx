@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent } from 'react';
+import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import Vditor from 'vditor';
 
 interface MarkdownHeading {
@@ -10,6 +10,8 @@ interface MarkdownHeading {
 
 interface MarkdownViewProps {
   markdown: string;
+  /** 正文右侧的宽度拖拽手柄（由 NotePage 注入，预览/编辑共用同一宽度） */
+  grip?: ReactNode;
 }
 
 /** 优先使用 Clipboard API；HTTP 或权限受限时回退到传统复制能力 */
@@ -63,7 +65,7 @@ async function copyCode(button: HTMLButtonElement, text: string): Promise<void> 
  * - 代码块带一键复制按钮，Mermaid 图可点击打开大图并缩放；
  * - 渲染完成后提取标题，供右侧大纲定位。
  */
-export function MarkdownView({ markdown }: MarkdownViewProps) {
+export function MarkdownView({ markdown, grip }: MarkdownViewProps) {
   const contentRef = useRef<HTMLDivElement>(null);
   const diagramHostRef = useRef<HTMLDivElement>(null);
   const renderVersionRef = useRef(0);
@@ -295,7 +297,10 @@ export function MarkdownView({ markdown }: MarkdownViewProps) {
           ))
         )}
       </aside>
-      <div ref={contentRef} className="lm-note-markdown" onClick={handleContentClick} />
+      <div className="lm-note-article">
+        <div ref={contentRef} className="lm-note-markdown" onClick={handleContentClick} />
+        {grip}
+      </div>
 
       {diagram && (
         <div className="lm-diagram-modal" role="dialog" aria-modal="true" aria-label="Mermaid 大图预览">

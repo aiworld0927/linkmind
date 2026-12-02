@@ -19,8 +19,11 @@ from app.core.exceptions import BadRequestError, NotFoundError
 MAX_TREE_DEPTH = 20
 
 
-async def require_map(repo: MindmapRepository, map_id: uuid.UUID) -> MapModel:
-    map_row = await repo.get_map(map_id)
+async def require_map(
+    repo: MindmapRepository, map_id: uuid.UUID, include_deleted: bool = False
+) -> MapModel:
+    """定位地图，不存在（或已删除且 include_deleted=False）时抛 NotFoundError。"""
+    map_row = await repo.get_map(map_id, include_deleted=include_deleted)
     if map_row is None:
         raise NotFoundError("知识地图不存在")
     return map_row

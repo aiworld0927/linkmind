@@ -1,12 +1,69 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { message } from 'antd';
+import { message, Popover } from 'antd';
 import { MarkdownView } from '@/features/notes/MarkdownView';
 import { VditorEditor } from '@/features/notes/VditorEditor';
 import { useAppStore } from '@/store';
 import { mindmapApi } from '@/features/mindmap/api';
 import type { NoteDetail } from '@/features/mindmap/api';
 import { errorMessage } from '@/utils/http';
+
+/** Typora 默认快捷键（macOS 用 Cmd，其余平台用 Ctrl） */
+const SHORTCUTS: Array<[string, string]> = [
+  ['Ctrl/⌘ + B', '加粗'],
+  ['Ctrl/⌘ + I', '斜体'],
+  ['Ctrl/⌘ + U', '下划线'],
+  ['Ctrl/⌘ + K', '超链接'],
+  ['Ctrl/⌘ + 1~6', '标题 1~6'],
+  ['Ctrl/⌘ + 0', '正文段落'],
+  ['Ctrl/⌘ + Shift + K', '代码块'],
+  ['Ctrl/⌘ + Shift + `', '行内代码'],
+  ['Ctrl/⌘ + Shift + Q', '引用'],
+  ['Ctrl/⌘ + Shift + [', '有序列表'],
+  ['Ctrl/⌘ + Shift + ]', '无序列表'],
+  ['Ctrl/⌘ + T', '表格'],
+  ['Ctrl/⌘ + S', '保存'],
+];
+
+/** 正文宽度：编辑模式默认 1600、最大 2400；预览模式默认铺满（full），均可拖右侧手柄或点顶栏「−/＋」调整 */
+const NOTE_WIDTH_KEY = 'lm.note.width.v3';
+const PREVIEW_WIDTH_KEY = 'lm.note.preview.width';
+const NOTE_WIDTH_DEFAULT = 1600;
+const NOTE_WIDTH_MIN = 560;
+const NOTE_WIDTH_MAX = 2400;
+/** 顶栏宽度微调步长 */
+const NOTE_WIDTH_STEP = 80;
+
+/** 预览宽度：'full' 表示铺满顶栏以下的可用区域 */
+type PreviewWidth = 'full' | number;
+
+function readNoteWidth(): number {
+  const raw = Number(window.localStorage.getItem(NOTE_WIDTH_KEY));
+  if (Number.isFinite(raw) && raw >= NOTE_WIDTH_MIN && raw <= NOTE_WIDTH_MAX) return raw;
+  return NOTE_WIDTH_DEFAULT;
+}
+
+function readPreviewWidth(): PreviewWidth {
+  const raw = window.localStorage.getItem(PREVIEW_WIDTH_KEY);
+  if (!raw || raw === 'full') return 'full';
+  const value = Number(raw);
+  if (Number.isFinite(value) && value >= NOTE_WIDTH_MIN && value <= NOTE_WIDTH_MAX) return value;
+  return 'full';
+}
+
+function ShortcutHelp(): JSX.Element {
+  return (
+    <div className="lm-shortcuts">
+      {SHORTCUTS.map(([key, desc]) => (
+        <div className="row" key={key}>
+          <code>{key}</code>
+          <span>{desc}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 
 /**
  * 把 markdownize 拼出来的 Markdown 反向解析回 { content, tags, remark }。
@@ -72,6 +129,8 @@ export function NotePage(): JSX.Element {
   const [draft, setDraft] = useState(md);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [contentWidth, setContentWidth] = useState<number>(readNoteWidth);
+  const [previewWidth, setPreviewWidth] = useState<PreviewWidth>(readPreviewWidth);
   const vditorRef = useRef<import('vditor').default | null>(null);
 
   const setActiveMap = useAppStore((s) => s.setActiveMap);
@@ -104,8 +163,9 @@ export function NotePage(): JSX.Element {
   }, [mode]);
 
   const handleSave = useCallback(async () => {
+    if (saving) return; // 保存进行中，忽略重复的 Ctrl/⌘+S 或按钮点击
     if (!mapId || !nodeId || !propId) {
-      message.warning('缺少地图或属性上下文，无法保存到数据库');
+      message.warning('缺少地图或文档上下文，无法保存到数据库');
       return;
     }
     setSaving(true);
@@ -118,17 +178,125 @@ export function NotePage(): JSX.Element {
         tags: parsed.tags,
         remark: parsed.remark,
       });
-      message.success('已保存到笔记');
+      // 保存后保持编辑模式，仅提示成功
+      message.success('保存成功');
       setDraft(raw);
-      setMode('view');
     } catch (err) {
       message.error(errorMessage(err, '保存失败'));
     } finally {
       setSaving(false);
     }
-  }, [mapId, nodeId, propId, saveNote, setActiveMap, draft]);
+  }, [mapId, nodeId, propId, saveNote, setActiveMap, draft, saving]);
 
   const canSave = Boolean(mapId && nodeId && propId);
+  const isEditMode = mode === 'edit' && canSave;
+
+  // 分别记忆编辑/预览宽度：预览默认 full，编辑默认 1600
+  useEffect(() => {
+    window.localStorage.setItem(NOTE_WIDTH_KEY, String(contentWidth));
+  }, [contentWidth]);
+  useEffect(() => {
+    window.localStorage.setItem(PREVIEW_WIDTH_KEY, String(previewWidth));
+  }, [previewWidth]);
+
+  /** 拖动正文右侧手柄调整宽度：向右拖变宽；双击编辑态恢复 1600、预览态恢复铺满 */
+  const startResize = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      const startX = event.clientX;
+      const edit = mode === 'edit' && canSave;
+      // 预览处于铺满状态时以当前实际渲染宽度作为拖拽起点
+      const articleWidth = document.querySelector('.lm-note-article')?.getBoundingClientRect().width;
+      const startWidth = edit
+        ? contentWidth
+        : previewWidth === 'full'
+          ? Math.round(articleWidth ?? NOTE_WIDTH_DEFAULT)
+          : previewWidth;
+      const maxWidth = Math.max(NOTE_WIDTH_MAX, startWidth);
+      const grip = event.currentTarget;
+      grip.classList.add('active');
+
+      const onMove = (ev: MouseEvent): void => {
+        const next = Math.min(maxWidth, Math.max(NOTE_WIDTH_MIN, startWidth + (ev.clientX - startX)));
+        if (edit) setContentWidth(next);
+        else setPreviewWidth(next);
+      };
+      const onUp = (): void => {
+        grip.classList.remove('active');
+        document.body.style.cursor = '';
+        document.body.style.userSelect = '';
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [mode, canSave, contentWidth, previewWidth],
+  );
+
+  const widthGrip = (
+    <div
+      className="lm-note-grip"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="拖动调整正文宽度"
+      title={isEditMode ? '拖动调整正文宽度，双击恢复默认' : '拖动调整正文宽度，双击恢复全宽'}
+      onMouseDown={startResize}
+      onDoubleClick={() =>
+        isEditMode ? setContentWidth(NOTE_WIDTH_DEFAULT) : setPreviewWidth('full')
+      }
+    />
+  );
+
+  // 内联变量仅在有明确像素宽度时注入；预览 full 由 .is-full 铺满
+  const bodyWidthPx = isEditMode ? contentWidth : previewWidth === 'full' ? null : previewWidth;
+
+  /** 预览当前可用宽度（扣掉页面内边距、间距与大纲占位），用于判断是否回到「铺满」 */
+  const measureAvailable = (): number => {
+    const body = document.querySelector('.lm-note-body') as HTMLElement | null;
+    const article = document.querySelector('.lm-note-article') as HTMLElement | null;
+    const outline = document.querySelector('.lm-note-outline') as HTMLElement | null;
+    if (!body || !article) return NOTE_WIDTH_MAX;
+    const cs = getComputedStyle(body);
+    const padding = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
+    const gap = parseFloat(cs.columnGap || '0') || 0;
+    const outlineW = outline ? outline.getBoundingClientRect().width : 0;
+    const available = body.clientWidth - padding - outlineW - (outline ? gap : 0);
+    return Math.max(NOTE_WIDTH_MIN, Math.round(available));
+  };
+
+  /** 顶栏 −/＋ 微调宽度；预览处于铺满时，按「−」先切到当前可见宽度再收窄 */
+  const stepWidth = (direction: 1 | -1): void => {
+    if (isEditMode) {
+      setContentWidth((w) =>
+        Math.min(NOTE_WIDTH_MAX, Math.max(NOTE_WIDTH_MIN, w + direction * NOTE_WIDTH_STEP)),
+      );
+      return;
+    }
+    const available = measureAvailable();
+    if (previewWidth === 'full') {
+      if (direction < 0) {
+        setPreviewWidth(Math.max(NOTE_WIDTH_MIN, available - NOTE_WIDTH_STEP));
+      }
+      return;
+    }
+    const next = previewWidth + direction * NOTE_WIDTH_STEP;
+    // 放大到可见宽度即回到铺满，避免需要连点多次
+    if (direction > 0 && next >= available) {
+      setPreviewWidth('full');
+      return;
+    }
+    setPreviewWidth(Math.min(NOTE_WIDTH_MAX, Math.max(NOTE_WIDTH_MIN, next)));
+  };
+
+  const widthText = isEditMode
+    ? String(contentWidth)
+    : previewWidth === 'full'
+      ? '铺满'
+      : String(previewWidth);
 
   return (
     <div className="lm-page">
@@ -144,31 +312,62 @@ export function NotePage(): JSX.Element {
         <Link className="bar-link" to="/">
           返回首页
         </Link>
-        {canSave && mode === 'edit' && (
-          <button className="mini primary" onClick={handleSave} disabled={saving || loading}>
-            {saving ? '保存中…' : '保存到笔记'}
+        <div className="lm-width-ctl" title="调整正文宽度（也可拖动正文右侧手柄）">
+          <button className="mini" aria-label="减小正文宽度" onClick={() => stepWidth(-1)}>
+            −
           </button>
+          <span className="val">{widthText}</span>
+          <button className="mini" aria-label="增大正文宽度" onClick={() => stepWidth(1)}>
+            ＋
+          </button>
+        </div>
+        {canSave && mode === 'edit' && (
+          <>
+            <Popover
+              placement="bottomRight"
+              trigger="click"
+              title="快捷键（默认与 Typora 一致）"
+              content={<ShortcutHelp />}
+            >
+              <button className="mini">快捷键</button>
+            </Popover>
+            <button className="mini primary" onClick={handleSave} disabled={saving || loading}>
+              {saving ? '保存中…' : '保存到笔记'}
+            </button>
+          </>
         )}
         {canSave && (
-          <button className="mini" onClick={() => setMode(mode === 'edit' ? 'view' : 'edit')}>
+          <button
+            className="mini"
+            onClick={() => setMode(mode === 'edit' ? 'view' : 'edit')}
+            disabled={saving}
+          >
             {mode === 'edit' ? '切换预览' : '切换编辑'}
           </button>
         )}
       </div>
 
-      <div className={`lm-note-body${mode === 'edit' && canSave ? ' is-edit' : ''}`}>
-        {mode === 'edit' && canSave ? (
-          <VditorEditor
-            initialValue={draft}
-            mode="ir"
-            height="calc(100vh - 140px)"
-            onChange={setDraft}
-            onReady={(editor) => {
-              vditorRef.current = editor;
-            }}
-          />
+      <div
+        className={`lm-note-body${isEditMode ? ' is-edit' : ''}${!isEditMode && previewWidth === 'full' ? ' is-full' : ''}`}
+        style={bodyWidthPx ? ({ '--note-width': `${bodyWidthPx}px` } as React.CSSProperties) : undefined}
+      >
+        {isEditMode ? (
+          <div className="lm-note-column">
+            <VditorEditor
+              initialValue={draft}
+              mode="ir"
+              height="calc(100vh - 140px)"
+              disabled={saving}
+              onChange={setDraft}
+              onSave={() => void handleSave()}
+              onReady={(editor) => {
+                vditorRef.current = editor;
+              }}
+            />
+            {widthGrip}
+          </div>
         ) : (
-          <MarkdownView markdown={draft} />
+          <MarkdownView markdown={draft} grip={widthGrip} />
         )}
       </div>
     </div>

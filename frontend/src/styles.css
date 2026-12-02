@@ -333,6 +333,55 @@ button.mini.wide:disabled {
   min-height: 96px;
   line-height: 1.6;
 }
+/* 回收站列表 */
+.trash-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 52vh;
+  overflow: auto;
+}
+.trash-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e3e8ef;
+  border-radius: 8px;
+  background: #fbfcfe;
+}
+.trash-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.trash-main b {
+  font-size: 13.5px;
+  color: #1f2d3d;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.trash-meta {
+  font-size: 11.5px;
+  color: #8a94a6;
+}
+/* 编辑知识地图弹窗：数据源模式切换行 */
+.lm-mode-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding: 9px 12px;
+  border: 1px solid #e3e8ef;
+  border-radius: 8px;
+  background: #f8fafd;
+  font-size: 12.5px;
+  color: #4a5568;
+}
 .modal-err {
   color: #b91c1c;
   font-size: 12px;
@@ -779,6 +828,22 @@ button.mini.wide:disabled {
 }
 #stage .nt-toggle:hover .tgl-badge {
   transform: scale(1.12);
+}
+/* 节点文档数量徽标：挂在节点底边中点，白底 + 分支色描边 */
+#stage .nt-props {
+  cursor: pointer;
+}
+#stage .nt-props rect {
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.18));
+  transition: filter 0.15s ease;
+}
+#stage .nt-props:hover rect {
+  filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.3));
+}
+#stage .nt-props-tx {
+  user-select: none;
+  pointer-events: none;
+  letter-spacing: 0.2px;
 }
 .hit {
   filter: drop-shadow(0 0 3px #f59e0b);
@@ -1386,15 +1451,45 @@ table.files tr:hover td {
 .lm-note-header {
   position: sticky;
   top: 0;
+  /* 高于正文/表格/Mermaid 等内容，避免滚动后被覆盖导致按钮点不到 */
+  z-index: 30;
   background: #fff;
   border-bottom: 1px solid var(--line);
   padding: 12px 20px;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  row-gap: 8px;
   gap: 10px;
 }
 .lm-note-header b {
   font-size: 14px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 顶栏正文宽度微调：− 数值 ＋（与右侧拖拽手柄等价） */
+.lm-width-ctl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+.lm-width-ctl .val {
+  min-width: 46px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.lm-width-ctl button {
+  height: 22px;
+  padding: 0 7px;
+  line-height: 1;
 }
 .lm-note-header .node {
   color: var(--sub);
@@ -1421,22 +1516,71 @@ table.files tr:hover td {
   color: var(--blue);
 }
 .lm-note-body {
+  /* 正文宽度由 NotePage 通过内联样式注入，预览/编辑共用一个值（编辑默认 1600） */
+  --note-width: 1600px;
   display: flex;
   align-items: flex-start;
   gap: 26px;
   width: 100%;
-  /* 正文 860 + 大纲 232 + 间距 26 + 两侧内边距 40 */
-  max-width: 1158px;
+  /* 正文宽度 + 大纲 232 + 间距 26 + 两侧内边距 40 */
+  max-width: calc(var(--note-width) + 298px);
   margin: 0 auto;
   padding: 0 20px;
 }
-/* 编辑态：与预览正文同宽（860），左右各留白 50px，整体居中 */
+/* 编辑态：正文宽度 + Vditor 左右各 50px 内边距，整体居中 */
 .lm-note-body.is-edit {
   display: block;
   width: 100%;
-  max-width: 960px;
+  max-width: calc(var(--note-width) + 100px);
   padding: 0;
   margin: 0 auto;
+}
+/* 编辑态容器：为右侧宽度手柄提供定位参照 */
+.lm-note-column {
+  position: relative;
+  width: 100%;
+}
+/* 预览态正文列：宽度可调，右侧手柄绝对定位避免影响 flex 间距 */
+.lm-note-article {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  max-width: var(--note-width);
+}
+/* 预览默认铺满：正文填满顶栏以下、大纲以外的可用宽度 */
+.lm-note-body.is-full {
+  max-width: none;
+}
+.lm-note-body.is-full .lm-note-article {
+  max-width: none;
+}
+/* 正文宽度拖拽手柄：悬停高亮，双击恢复默认宽度 */
+.lm-note-grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -8px;
+  width: 16px;
+  cursor: col-resize;
+  z-index: 6;
+}
+.lm-note-grip::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 46px;
+  transform: translate(-50%, -50%);
+  border-radius: 4px;
+  background: #d7dee8;
+  opacity: 0.75;
+  transition: background 0.15s ease, opacity 0.15s ease;
+}
+.lm-note-grip:hover::after,
+.lm-note-grip.active::after {
+  background: var(--blue);
+  opacity: 1;
 }
 .lm-vditor-editor {
   width: 100%;
@@ -1459,6 +1603,35 @@ table.files tr:hover td {
   word-break: normal !important;
   word-wrap: normal !important;
   line-height: 1.6;
+}
+/* Vditor 内置大纲增强：展开/收起按钮 + 当前章节高亮 */
+.lm-outline .lm-outline-tools {
+  display: flex;
+  gap: 6px;
+  padding: 7px 8px;
+  border-bottom: 1px dashed var(--border-color, #e3e8ef);
+}
+.lm-outline .lm-outline-tools button {
+  flex: 1;
+  padding: 3px 6px;
+  font-size: 11.5px;
+  line-height: 1.6;
+  border: 1px solid #d7dee8;
+  border-radius: 5px;
+  background: #fff;
+  color: #4a5568;
+  cursor: pointer;
+  font-family: inherit;
+}
+.lm-outline .lm-outline-tools button:hover {
+  border-color: var(--blue, #1d4ed8);
+  color: var(--blue, #1d4ed8);
+}
+.lm-outline .vditor-outline__content li > span.lm-outline-active {
+  color: var(--blue, #1d4ed8);
+  background: rgba(29, 78, 216, 0.08);
+  border-radius: 6px;
+  font-weight: 600;
 }
 .lm-note-outline {
   width: 232px;
@@ -1536,9 +1709,7 @@ table.files tr:hover td {
   }
 }
 .lm-note-markdown {
-  flex: 1;
   min-width: 0;
-  max-width: 860px;
   font-size: 14px;
   line-height: 1.85;
   color: var(--ink);
@@ -1646,6 +1817,29 @@ table.files tr:hover td {
 .lm-note-markdown .language-mermaid:hover::after {
   opacity: 1;
 }
+/* ---- 编辑模式快捷键帮助（Popover 内容） ---- */
+.lm-shortcuts {
+  min-width: 268px;
+}
+.lm-shortcuts .row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 0;
+  font-size: 12.5px;
+}
+.lm-shortcuts code {
+  min-width: 150px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 12px;
+}
+.lm-shortcuts span {
+  color: #4a5568;
+}
+
 .lm-diagram-modal {
   position: fixed;
   inset: 0;

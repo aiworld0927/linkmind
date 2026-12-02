@@ -28,6 +28,20 @@ export interface MapSummary {
   fs_path?: string | null;
 }
 
+/** 回收站地图（C-20） */
+export interface TrashMapSummary {
+  id: string;
+  title: string;
+  desc?: string | null;
+  node_count: number;
+  prop_count: number;
+  /** 数据源模式：fs=磁盘真源 / db=DB 真源 */
+  mode?: 'fs' | 'db';
+  fs_path?: string | null;
+  /** 软删除时间（ISO 8601） */
+  deleted_at: string | null;
+}
+
 /** F-1 笔记详情 */
 export interface NoteDetail {
   label: string;
@@ -77,14 +91,30 @@ export const mindmapApi = {
     return request<TreeMap>(`/maps/${mapId}`, json('PUT', patch));
   },
 
-  /** C-4 删除地图（级联） */
+  /** C-4 删除地图（软删除 → 移入回收站；按模式先处理磁盘/数据库） */
   deleteMap(mapId: string): Promise<ApiResult<unknown>> {
     return request<unknown>(`/maps/${mapId}`, json('DELETE'));
   },
 
-  /** C-5 读取整棵树 */
-  getTree(mapId: string): Promise<ApiResult<TreeMap>> {
-    return request<TreeMap>(`/maps/${mapId}/tree`);
+  /** C-20 回收站地图列表 */
+  listTrash(): Promise<ApiResult<TrashMapSummary[]>> {
+    return request<TrashMapSummary[]>('/maps/trash');
+  },
+
+  /** C-21 永久删除回收站中的地图（物理清理 DB 无效数据） */
+  purgeMap(mapId: string): Promise<ApiResult<unknown>> {
+    return request<unknown>(`/maps/${mapId}/purge`, json('DELETE'));
+  },
+
+  /** C-22 回收站「取消删除」：恢复软删除标记；fs 模式会把 DB 数据重新写回磁盘目录 */
+  restoreMap(mapId: string): Promise<ApiResult<TreeMap>> {
+    return request<TreeMap>(`/maps/${mapId}/restore`, json('POST'));
+  },
+
+  /** C-5 读取整棵树；allow_deleted=true 时允许读取回收站中的软删除地图（只读） */
+  getTree(mapId: string, allow_deleted = false): Promise<ApiResult<TreeMap>> {
+    const qs = allow_deleted ? '?allow_deleted=1' : '';
+    return request<TreeMap>(`/maps/${mapId}/tree${qs}`);
   },
 
   /** C-6 整树保存（画布批量操作通道） */
@@ -114,6 +144,25 @@ export const mindmapApi = {
    */
   updateOutline(mapId: string, payload: ImportTextPayload): Promise<ApiResult<TreeMap>> {
     return request<TreeMap>(`/maps/${mapId}/outline`, json('PUT', payload));
+  },
+
+  /**
+   * C-16 DB真源 → 磁盘真源：把数据库树写回磁盘目录并切换模式。
+   * 未绑定 fs_path 的地图会在 KNOWLEDGE_ROOT（宿主 KNOWLEDGE_HOST_PATH）下按地图名新建目录。
+   * 覆盖磁盘是破坏性操作，后端要求 confirm=true（前端已通过二次确认弹窗保证）。
+   */
+  overwriteFs(mapId: string): Promise<ApiResult<TreeMap>> {
+    return request<TreeMap>(`/maps/${mapId}/overwrite-fs?confirm=true`, json('POST'));
+  },
+
+  /**
+   * C-17 磁盘真源 → DB真源：扫描绑定目录，用磁盘目录结构与文档覆盖数据库并切换模式。
+   */
+  syncToDb(mapId: string, force = false): Promise<ApiResult<TreeMap>> {
+    return request<TreeMap>(
+      `/maps/${mapId}/sync-to-db${force ? '?force=1' : ''}`,
+      json('POST'),
+    );
   },
 
   /** C-8 导出全部地图 */

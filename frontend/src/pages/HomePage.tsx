@@ -50,7 +50,7 @@ export function HomePage(): JSX.Element {
                   <b>{m.loaded ? countNodes(m.nodes) : m.node_count ?? 0}</b>节点
                 </span>
                 <span>
-                  <b>{m.loaded ? countProps(m) : m.prop_count ?? 0}</b>属性
+                  <b>{m.loaded ? countProps(m) : m.prop_count ?? 0}</b>文档
                 </span>
               </div>
               <div className="repo-tag" title={m.fs_path ? `目录：${m.fs_path}` : undefined}>

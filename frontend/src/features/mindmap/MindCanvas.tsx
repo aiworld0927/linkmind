@@ -253,6 +253,10 @@ export function MindCanvas(): JSX.Element {
     const dotVisible = n.kids.length > 0;
     const isCollapsed = collapsed.has(n.id);
     const hiddenCount = isCollapsed ? countDescendants(n) : 0;
+    // 属性文档数量：fs 模式下每个属性即一篇 md；db 模式下为节点的属性笔记数
+    const propCount = n.props.length;
+    // 徽标宽度随位数变化，保证「N 篇」文字不挤出胶囊
+    const propBadgeW = 28 + String(propCount).length * 5;
 
     nodes.push(
       <g
@@ -302,6 +306,31 @@ export function MindCanvas(): JSX.Element {
           fillOpacity={n.d === 1 && !isHit ? 0.92 : 1}
         />
         {textEls}
+        {propCount > 0 && (
+          <g className="nt-props" transform={`translate(${n.w / 2},${n.h})`}>
+            <title>{`文档 ${propCount} 篇`}</title>
+            <rect
+              x={-propBadgeW / 2}
+              y={-9}
+              width={propBadgeW}
+              height={18}
+              rx={9}
+              fill="#ffffff"
+              stroke={color}
+              strokeWidth={1.2}
+            />
+            <text
+              className="nt-props-tx"
+              textAnchor="middle"
+              dominantBaseline="central"
+              fontSize="10"
+              fontWeight="700"
+              fill={color}
+            >
+              {propCount} 篇
+            </text>
+          </g>
+        )}
         {dotVisible && (
           <g
             className={`nt-toggle ${isCollapsed ? 'collapsed' : 'expanded'}`}

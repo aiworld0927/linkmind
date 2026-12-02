@@ -4,7 +4,7 @@
 > 覆盖 **31 项业务接口 + 3 项健康检查** 的契约、前端调用状态与已修复差异。
 >
 > 梳理日期：2026-11-26（2026-11-27 复测与路径校正）
-> 版本：v1.10（2026-12-01 目录浏览支持自定义根目录与绝对路径导入，详见文末变更记录）
+> 版本：v1.16（2026-12-02 回收站增强：C-22 取消删除、C-5 allow_deleted 打开已删除地图查看）
 > 前端 API 统一前缀：`/api/v1`（见 [utils/http.ts L7](file:///coding/linkmind/frontend/src/utils/http.ts#L7)、[git/api.ts L11](file:///coding/linkmind/frontend/src/features/git/api.ts#L11)）
 > 统一响应包裹：`{ code: number, msg: string, data: T }`，前端约定 `code === 200` 为成功
 > （见 [http.ts L37-61](file:///coding/linkmind/frontend/src/utils/http.ts#L37-L61)）
@@ -38,7 +38,10 @@
 | 15 | 知识地图 | 地图列表 | GET | `/api/v1/maps` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[HomePage.tsx](file:///coding/linkmind/frontend/src/pages/HomePage.tsx) |
 | 16 | 知识地图 | 创建地图 | POST | `/api/v1/maps` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
 | 17 | 知识地图 | 更新地图元信息 | PUT | `/api/v1/maps/{map_id}` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
-| 18 | 知识地图 | 删除地图 | DELETE | `/api/v1/maps/{map_id}` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
+| 18 | 知识地图 | 删除地图（移入回收站） | DELETE | `/api/v1/maps/{map_id}` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
+| 18a | 知识地图 | 回收站地图列表 | GET | `/api/v1/maps/trash` | 已调用 | [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
+| 18b | 知识地图 | 永久删除回收站地图 | DELETE | `/api/v1/maps/{map_id}/purge` | 已调用 | [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
+| 18c | 知识地图 | 取消删除（从回收站恢复） | POST | `/api/v1/maps/{map_id}/restore` | 已调用 | [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
 | 19 | 知识地图 | 查询整棵地图树 | GET | `/api/v1/maps/{map_id}/tree` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[MindMapPage.tsx](file:///coding/linkmind/frontend/src/pages/MindMapPage.tsx) |
 | 20 | 知识地图 | 整树批量保存 | PUT | `/api/v1/maps/{map_id}/tree` | 已封装未调用（画布批量通道） | [mindmap/api.ts](file:///coding/linkmind/frontend/src/features/mindmap/api.ts) |
 | 21 | 知识地图 | 地图导入落库 | POST | `/api/v1/maps/import` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
@@ -46,16 +49,16 @@
 | 23 | 脑图节点编辑 | 新增子节点 | POST | `/api/v1/maps/{map_id}/nodes` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
 | 24 | 脑图节点编辑 | 重命名节点 | PUT | `/api/v1/maps/{map_id}/nodes/{node_id}` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
 | 25 | 脑图节点编辑 | 删除节点 | DELETE | `/api/v1/maps/{map_id}/nodes/{node_id}` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[CtxMenu.tsx](file:///coding/linkmind/frontend/src/features/mindmap/CtxMenu.tsx) |
-| 26 | 属性文档编辑 | 新增属性 | POST | `/api/v1/maps/{map_id}/nodes/{node_id}/props` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[SideDrawer.tsx](file:///coding/linkmind/frontend/src/features/mindmap/SideDrawer.tsx) |
-| 27 | 属性文档编辑 | 编辑属性 | PUT | `/api/v1/maps/{map_id}/nodes/{node_id}/props/{prop_id}` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[SideDrawer.tsx](file:///coding/linkmind/frontend/src/features/mindmap/SideDrawer.tsx) |
-| 28 | 属性文档编辑 | 删除属性 | DELETE | `/api/v1/maps/{map_id}/nodes/{node_id}/props/{prop_id}` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
+| 26 | 文档编辑 | 新建文档 | POST | `/api/v1/maps/{map_id}/nodes/{node_id}/props` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[SideDrawer.tsx](file:///coding/linkmind/frontend/src/features/mindmap/SideDrawer.tsx) |
+| 27 | 文档编辑 | 重命名文档 | PUT | `/api/v1/maps/{map_id}/nodes/{node_id}/props/{prop_id}` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[SideDrawer.tsx](file:///coding/linkmind/frontend/src/features/mindmap/SideDrawer.tsx) |
+| 28 | 文档编辑 | 删除文档 | DELETE | `/api/v1/maps/{map_id}/nodes/{node_id}/props/{prop_id}` | 已调用 | [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)、[Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
 | 29 | 文档内容编辑 | 读取笔记内容 | GET | `/api/v1/maps/{map_id}/nodes/{node_id}/props/{prop_id}/note` | 已调用 | [NotePage.tsx](file:///coding/linkmind/frontend/src/pages/NotePage.tsx)、[mindmap/api.ts](file:///coding/linkmind/frontend/src/features/mindmap/api.ts) |
 | 30 | 文档内容编辑 | 保存笔记内容 | PUT | `/api/v1/maps/{map_id}/nodes/{node_id}/props/{prop_id}/note` | 已调用 | [NotePage.tsx](file:///coding/linkmind/frontend/src/pages/NotePage.tsx)、[store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts) |
 | 31 | 文件系统 | 读取文档全文 | GET | `/api/v1/docs/content` | 已封装（fs 模式笔记读取兜底） | [fs router](file:///coding/linkmind/backend/app/api/v1/fs/router.py) |
 | 32 | 文件系统 | 写回文档全文 | PUT | `/api/v1/docs/write` | 后端已实现（fs 模式笔记保存） | [fs router](file:///coding/linkmind/backend/app/api/v1/fs/router.py) |
-| 33 | 知识地图 | DB 模式切到 FS 模式（覆盖磁盘） | POST | `/api/v1/maps/{map_id}/overwrite-fs` | 后端已实现（前端按钮待接入） | [maps router](file:///coding/linkmind/backend/app/api/v1/mindmap/routers/maps.py) |
-| 34 | 知识地图 | FS 模式切到 DB 模式（扫盘落库） | POST | `/api/v1/maps/{map_id}/sync-to-db` | 后端已实现（前端按钮待接入） | [maps router](file:///coding/linkmind/backend/app/api/v1/mindmap/routers/maps.py) |
-| 35 | 知识地图 | TXT 大纲文本导入 | POST | `/api/v1/maps/import-text` | 已调用（导入弹窗「TXT 文本」页签） | [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
+| 33 | 知识地图 | DB 模式切到 FS 模式（覆盖磁盘） | POST | `/api/v1/maps/{map_id}/overwrite-fs` | 已调用（顶栏与编辑弹窗「切换为磁盘真源」） | [maps router](file:///coding/linkmind/backend/app/api/v1/mindmap/routers/maps.py) |
+| 34 | 知识地图 | FS 模式切到 DB 模式（扫盘落库） | POST | `/api/v1/maps/{map_id}/sync-to-db` | 已调用（顶栏与编辑弹窗「切换为 DB真源」） | [maps router](file:///coding/linkmind/backend/app/api/v1/mindmap/routers/maps.py) |
+| 35 | 知识地图 | TXT 大纲文本导入 | POST | `/api/v1/maps/import-text` | 已调用（导入弹窗「DB真源模式」页签） | [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
 | 36 | 知识地图 | TXT 大纲整体替换结构 | PUT | `/api/v1/maps/{map_id}/outline` | 已调用（脑图顶栏「大纲编辑」，仅 DB 真源） | [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
 
 - 「已调用」= 前端组件/store 中存在实际请求调用点；
@@ -396,8 +399,28 @@ class FsTreeNode(BaseModel):     # backend/app/api/v1/fs/schemas.py L41-45（递
 | 接口路径 | `/api/v1/maps/{map_id}` |
 | 请求参数 | `map_id: str`（路径参数） |
 | 响应 data | `removed: bool` |
-| 数据来源（前端行为） | `deleteMap` [store/index.ts L269-276](file:///coding/linkmind/frontend/src/store/index.ts#L269-L276)；删除确认弹窗 [Modals.tsx L102-123](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx#L102-L123) |
-| 备注 | 前端提示"删除后无法恢复"（当前仅删内存，若后端删除是否级联处理文档需确认，见 Q8） |
+| 数据来源（前端行为） | `deleteMap` [store/index.ts](file:///coding/linkmind/frontend/src/store/index.ts)；删除确认弹窗（按模式展示不同警告）[Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
+| 备注 | **软删除 → 回收站**：`maps`/`nodes`/`props` 标记 `deleted_at` 而非物理删除；`msg` 按模式返回处理结果。执行顺序：<br>• `fs`：①磁盘结构同步到 DB真源（force）→ ②关联 DB 行标记无效 → ③删除磁盘目录与文件；<br>• `db`：①先删除绑定的磁盘目录与文件（如有）→ ②关联 DB 行标记无效。<br>磁盘目录不存在视为已删除；失败会中止并返回可读错误。同名标题在软删除后可重新创建（部分唯一索引）。 |
+
+#### C-20. 回收站地图列表
+
+| 字段 | 内容 |
+|------|------|
+| 请求方法 | GET |
+| 接口路径 | `/api/v1/maps/trash` |
+| 响应 data | `MapTrashOut[]`：`{ id, title, desc, node_count, prop_count, mode, fs_path, deleted_at }` |
+| 前端调用点 | 首页顶栏「回收站」→ [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) `TrashModal` |
+| 备注 | 仅返回 `deleted_at` 非空的地图；`node_count`/`prop_count` 统计的是软删除的无效行 |
+
+#### C-21. 永久删除回收站地图
+
+| 字段 | 内容 |
+|------|------|
+| 请求方法 | DELETE |
+| 接口路径 | `/api/v1/maps/{map_id}/purge` |
+| 响应 data | `removed: bool` |
+| 前端调用点 | 回收站列表「永久删除」（二次确认） |
+| 备注 | 物理删除 maps 行，nodes/props 由 FK CASCADE 清理；对未软删除的地图返回 400 |
 
 #### C-5. 查询整棵地图树
 
@@ -489,34 +512,34 @@ class FsTreeNode(BaseModel):     # backend/app/api/v1/fs/schemas.py L41-45（递
 
 ### 模块 E：属性与文档编辑（第二屏属性抽屉，3 个已实现并接入）
 
-> **现状**：属性增删改入口为属性抽屉 [SideDrawer.tsx](file:///coding/linkmind/frontend/src/features/mindmap/SideDrawer.tsx) 与右键菜单 → 弹窗 [Modals.tsx PropModal](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) → store `addProp/updateProp/deleteProp`，
+> **现状**：文档增删改入口为文档抽屉 [SideDrawer.tsx](file:///coding/linkmind/frontend/src/features/mindmap/SideDrawer.tsx) 与右键菜单 → 弹窗 [Modals.tsx PropModal](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) → store `addProp/updateProp/deleteProp`，
 > 每个操作调用 E-1/E-2/E-3 并落库；编辑/删除使用后端返回的 `prop_id` 定位。
-> **特殊约定**：`node_id = 'ROOT'` 时属性挂在地图级 `TreeMap.props` 上（store [L357-359](file:///coding/linkmind/frontend/src/store/index.ts#L357-L359)、[L377-379](file:///coding/linkmind/frontend/src/store/index.ts#L377-L379)、[L396-398](file:///coding/linkmind/frontend/src/store/index.ts#L396-L398)）。
-> 属性分两类：普通笔记属性（`doc=false/undefined`，内容为手写笔记）与文档属性（`doc=true`，来自导入的 md 文档，`note.r` 存文档路径）。
+> **特殊约定**：`node_id = 'ROOT'` 时文档挂在地图级 `TreeMap.props` 上（store [L357-359](file:///coding/linkmind/frontend/src/store/index.ts#L357-L359)、[L377-379](file:///coding/linkmind/frontend/src/store/index.ts#L377-L379)、[L396-398](file:///coding/linkmind/frontend/src/store/index.ts#L396-L398)）。
+> **术语（v1.11）**：产品上不再区分「属性」与「文档」，统一叫「文档」。新建弹窗只填名称，正文一律在笔记编辑页维护；创建成功后前端直接跳转 `/note?...&mode=edit`。
 
-#### E-1. 新增属性
+#### E-1. 新建文档（原「新增属性」）
 
 | 字段 | 内容 |
 |------|------|
 | 请求方法 | POST |
 | 接口路径 | `/api/v1/maps/{map_id}/nodes/{node_id}/props` |
-| 请求参数 | `map_id: str`、`node_id: str`（路径参数，`'ROOT'` 表示根级属性）；Body(JSON)：`label: str`（必填，≤30 字）；`note: NotePayload`（必填：`c: str` 正文 ≤500 字、`t: list[str]` 标签、`r: str` 备注 ≤60 字） |
-| 响应 data | `prop: TreeNodeProp`（含后端生成的稳定 `prop_id: str`，uuid，见 Q12 / 评审 P10） |
-| 数据来源（前端行为） | 属性抽屉 [SideDrawer.tsx L22-30](file:///coding/linkmind/frontend/src/features/mindmap/SideDrawer.tsx#L22-L30) → 弹窗 [Modals.tsx L331-344](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx#L331-L344)（标签按 `,，、空格` 拆分）→ `addProp` [store/index.ts L352-370](file:///coding/linkmind/frontend/src/store/index.ts#L352-L370) |
-| 备注 | 前端校验：属性名必填 ≤30 字、正文 ≤500 字（[Modals.tsx L332-335](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx#L332-L335)） |
+| 请求参数 | `map_id: str`、`node_id: str`（路径参数，`'ROOT'` 表示根级文档）；Body(JSON)：`label: str`（必填，≤30 字）；`note: NotePayload`（可选，前端固定传空 `{c:'',t:[],r:''}`，正文在笔记页维护） |
+| 响应 data | `prop: TreeNodeProp`（含后端生成的稳定 `prop_id: str`；fs 模式为 `fs-doc-<base64url(路径)>`） |
+| 数据来源（前端行为） | 文档抽屉「＋ 新建文档」→ 弹窗 [Modals.tsx PropModal](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) → `addProp`（返回创建结果）→ 自动关闭弹窗并跳转新文档编辑模式 |
+| 备注 | **fs 模式**：等价于创建空 md 文件（`label` 自动补 `.md`），忽略 `note`；不再返回 400。**db 模式**：创建 props 行，`note` 为空，正文后续通过 F-2 保存 |
 
-#### E-2. 编辑属性
+#### E-2. 重命名文档（原「编辑属性」）
 
 | 字段 | 内容 |
 |------|------|
 | 请求方法 | PUT |
 | 接口路径 | `/api/v1/maps/{map_id}/nodes/{node_id}/props/{prop_id}` |
-| 请求参数 | 路径参数同上 + `prop_id: str`；Body(JSON)：`label: str`、`note: NotePayload`（结构同 E-1） |
+| 请求参数 | 路径参数同上 + `prop_id: str`；Body(JSON)：`label: str`、`note: NotePayload`（前端固定传空，正文在笔记页维护） |
 | 响应 data | `prop: TreeNodeProp`（含 `prop_id: str`） |
-| 数据来源（前端行为） | 属性卡片「编辑」[SideDrawer.tsx L71-98](file:///coding/linkmind/frontend/src/features/mindmap/SideDrawer.tsx#L71-L98) → 弹窗回填 [Modals.tsx L290-306](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx#L290-L306) → `updateProp` [store/index.ts L371-389](file:///coding/linkmind/frontend/src/store/index.ts#L371-L389) |
-| 备注 | 前端编辑/删除属性使用后端返回的 `prop_id` 定位（Q12 已解决）；文档属性（`doc=true`）编辑后是否回写仓库见 Q9 遗留说明 |
+| 数据来源（前端行为） | 文档卡片「编辑」→ 弹窗仅回填名称 → `updateProp` |
+| 备注 | fs 模式只做文件改名；db 模式可改 `label` 与 `note`（前端当前不在此提交正文） |
 
-#### E-3. 删除属性
+#### E-3. 删除文档（原「删除属性」）
 
 | 字段 | 内容 |
 |------|------|
@@ -554,7 +577,7 @@ class FsTreeNode(BaseModel):     # backend/app/api/v1/fs/schemas.py L41-45（递
 | 接口路径 | `/api/v1/maps/{map_id}/nodes/{node_id}/props/{prop_id}/note` |
 | 请求参数 | 路径参数同 F-1；Body(JSON)：`content: str`（必填，Markdown 全文）；`tags: list[str]`（可选）；`remark: str`（可选） |
 | 响应 data | `TreeNodeProp` |
-| 数据来源（前端行为） | 「保存到笔记」[NotePage.tsx](file:///coding/linkmind/frontend/src/pages/NotePage.tsx)：`vditorRef.getValue()` → `parseNoteMarkdown` → store `saveNote` → F-2 |
+| 数据来源（前端行为） | 「保存到笔记」[NotePage.tsx](file:///coding/linkmind/frontend/src/pages/NotePage.tsx)：`vditorRef.getValue()` → `parseNoteMarkdown` → store `saveNote` → F-2；编辑模式 `Ctrl/⌘+S` 触发同一保存流程（v1.12） |
 | 备注 | 保存成功后重新拉取 C-5 整树；文档属性（`doc=true`）是否回写仓库 md 文件并触发 git 提交仍未实现，需产品确认 |
 
 #### F-3. 读取文档全文
@@ -681,20 +704,21 @@ fs-doc-<base64url(路径)>   文档属性
 
 | 接口 | fs 模式行为 |
 |------|-------------|
-| C-5 `GET /maps/{id}/tree` | 扫描 `fs_path` 磁盘树返回；目录丢失时返回 `tree_unavailable=true`；检测到目录被外部改名时自动同步 `maps.title` |
+| C-5 `GET /maps/{id}/tree` | 扫描 `fs_path` 磁盘树返回；目录丢失时返回 `tree_unavailable=true`；检测到目录被外部改名时自动同步 `maps.title`；**根目录即脑图根节点**——根目录直属 md 放在 `props`（根节点文档），子目录放在 `nodes`，不再生成与 ROOT 同名的子节点；`allow_deleted=true` 时允许读取回收站内地图（只读，db 模式从已软删除 nodes/props 重建） |
 | D-1 `POST /maps/{id}/nodes` | `mkdir`（父节点 id 解码出父目录路径） |
 | D-2 `PUT /maps/{id}/nodes/{node_id}` | `rename` 目录；`ROOT` 重命名 = 改导入目录名并同步 `fs_path`/`title` |
 | D-3 `DELETE /maps/{id}/nodes/{node_id}` | 递归删除目录 |
-| E-1 `POST .../props` | `touch` 空 `.md` 文件；`label` 自动补 `.md`；带非空正文的自定义属性返回 400 |
+| E-1 `POST .../props` | `touch` 空 `.md` 文件；`label` 自动补 `.md`；忽略 `note`，不再因正文返回 400 |
 | E-2 `PUT .../props/{prop_id}` | 仅支持改名（重命名 `.md` 文件） |
 | E-3 `DELETE .../props/{prop_id}` | 删除 `.md` 文件 |
 | F-1 `GET .../note` | 按 `doc_path` 读磁盘全文 |
 | F-2 `PUT .../note` | 覆盖写磁盘（等价于 `PUT /docs/write`） |
 | C-6 `PUT /maps/{id}/tree` | 返回 400（fs 模式不支持整树覆盖） |
+| C-4 `DELETE /maps/{id}` | ①先 `sync-to-db`（force）→ ②标记 maps/nodes/props 无效 → ③删除磁盘目录与文件；目录不存在视为已删除 |
 
 ### C-18 `POST /maps/import-text`（TXT 大纲导入）
 
-导入弹窗除「服务器目录」外，还提供「TXT 文本」页签：选择 `.txt`/`.md` 文件或直接粘贴大纲文本，
+导入弹窗除「磁盘真源」外，还提供「DB真源模式」页签：选择 `.txt`/`.md` 文件或直接粘贴大纲文本，
 生成一张 **DB 真源**地图（节点/属性写入 `nodes`/`props`，`mode='db'`）。
 
 请求体：
@@ -735,8 +759,8 @@ fs-doc-<base64url(路径)>   文档属性
 
 | 接口 | 方向 | 流程（先备份，后动作） |
 |------|------|------------------------|
-| C-16 `POST /maps/{id}/overwrite-fs?confirm=true` | db → fs | ①DB 树导出 JSON 备份到 `/app/backup/linkmind/overwrite-*.json` → ②清空并重建 `fs_path` 目录（目录+md）→ ③事务内 `mode='fs'` 并清理旧 `nodes`/`props`。未传 `confirm=true` 返回 400；磁盘写失败时 DB 不变 |
-| C-17 `POST /maps/{id}/sync-to-db?force=` | fs → db | ①md 数检查（>500 需 `force=1`）+ 磁盘目录副本备份到 `/app/backup/linkmind/sync-*` → ②事务内落 `nodes`/`props` 并 `mode='db'` → ③清理磁盘冗余 md（失败仅告警） |
+| C-16 `POST /maps/{id}/overwrite-fs?confirm=true` | db → fs | ①DB 树导出 JSON 备份到 `/app/backup/linkmind/overwrite-*.json` → ②清空并重建目标目录（目录+md）：已绑定 `fs_path` 复用原目录；未绑定的（如 TXT 大纲导入）在 `KNOWLEDGE_ROOT`（容器内即宿主 `KNOWLEDGE_HOST_PATH`）下按地图名新建目录，重名自动追加 `-2`、`-3` 并同步 `title` → ③事务内 `mode='fs'` 并清理旧 `nodes`/`props`。地图根级 `props` 写到根目录，`nodes` 递归写子目录。未传 `confirm=true` 返回 400；磁盘写失败时 DB 不变 |
+| C-17 `POST /maps/{id}/sync-to-db?force=` | fs → db | ①md 数检查（>500 需 `force=1`）+ 磁盘目录副本备份到 `/app/backup/linkmind/sync-*` → ②事务内先清空旧 `nodes`/`props`，再把根目录直属 md 写为地图根级 `props`、子目录写为一级 `nodes` 并 `mode='db'` → ③清理磁盘冗余 md（失败仅告警） |
 
 ---
 
@@ -820,3 +844,9 @@ fs-doc-<base64url(路径)>   文档属性
 | v1.8 | 2026-12-01 | 大纲语义调整与双向编辑：①C-18 **第一行 = 知识地图名称**，不再生成同名子节点；②新增 **C-19 `PUT /maps/{id}/outline`**（仅 DB 真源），脑图顶栏「大纲编辑」以相同格式整体替换结构；③导入弹窗 TXT 面板改为拖拽/选择文件区 + 分段式页签，重新设计样式 | 功能实现 |
 | v1.9 | 2026-12-01 | 大纲编辑器体验优化：①两处 textarea 增加缩进辅助线（每 2 字符一条竖线，随内容滚动）；②Tab 键插入 2 空格而非跳出输入框；③移除导入弹窗的“地图名称”输入框（名称即第一行） | 交互优化 |
 | v1.10 | 2026-12-01 | 目录浏览支持自定义根目录：①B-1 `GET /fs/dirs` 新增 `root` 参数（浏览根目录绝对路径，缺省 KNOWLEDGE_ROOT），响应新增 `root` 字段；②fs 路径解析统一走 `_abs`，支持绝对路径，新增 `FS_BROWSE_ROOTS` 白名单（为空=不限制）；③C-7 导入 `path` 支持服务器绝对路径，`fs_path` 可为绝对路径，节点/属性/笔记操作同样兼容；④导入弹窗增加根目录栏（切换/默认根目录）与文件夹打开/关闭图标，修复页签按钮贴边 | 功能实现与实测 |
+| v1.11 | 2026-12-02 | 文档术语与创建流程统一：①前端「新增/编辑/删除属性」统一更名为「新建/重命名/删除文档」；②E-1 在 fs 模式等价创建空 md 文件，忽略 `note`，删除“带正文返回 400”的限制；③新建文档弹窗不再填写正文/标签/备注，创建成功后前端直接跳转 `/note?...&mode=edit`；E-2 编辑仅重命名（正文在笔记页维护） | 行为调整与实测 |
+| v1.12 | 2026-12-02 | 笔记编辑模式快捷键对齐 Typora：Ctrl/⌘+B/I/U/K、1~6、0、Shift+K/`/Q/[/]、T、S、Shift+Z；Ctrl/⌘+S 直接复用 F-2 保存接口。接口契约无变化 | 交互增强 |
+| v1.13 | 2026-12-02 | fs 地图根节点结构修正：C-5 返回的 `nodes` 不再包含与 ROOT 同名的根目录节点，根目录直属 md 改由 `props` 返回，子目录直接作为一级节点（导入目录名即脑图根节点）；导入弹窗页签更名「磁盘真源」/「DB真源模式」；笔记编辑默认宽度 1600、上限 2400。接口契约字段不变，仅 fs 树结构语义修正 | 结构修正与实测 |
+| v1.14 | 2026-12-02 | 数据源模式切换接入前端：①顶栏 `#bar` 与「编辑知识地图」弹窗新增切换按钮（DB真源 ⇄ 磁盘真源，二次确认）；②C-16 在未绑定 `fs_path` 的 DB 地图上自动于 `KNOWLEDGE_ROOT`（宿主 `KNOWLEDGE_HOST_PATH`）下按地图名建目录，重名追加后缀，并修正根级 `props` 写盘、`nodes` 递归（原实现误读 `children` 导致不落文件）；③C-17 先清空旧 DB 树，根目录直属 md 写根级 `props`、子目录写一级 `nodes`。新增 C-16/C-17 单测 2 例，后端 pytest 28/28 | 功能实现与单测 |
+| v1.15 | 2026-12-02 | 删除地图改为**回收站软删除**：①迁移 `0004_map_soft_delete` 给 maps/nodes/props 增加 `deleted_at`，`maps.title` 改为「仅未删除行唯一」的部分唯一索引；②C-4 按模式处理：fs 先同步到 DB 再标记无效再删磁盘，db 先删磁盘再标记无效；③新增 **C-20 `GET /maps/trash`** 与 **C-21 `DELETE /maps/{id}/purge`**（物理清理）；④首页顶栏新增「回收站」入口。新增单测 2 例，后端 pytest 30/30 | 功能实现与实测 |
+| v1.16 | 2026-12-02 | 回收站增强：新增 **C-22 `POST /maps/{id}/restore`** 取消删除——fs 地图（删除时被 sync 成 db）恢复时把 DB 树写回磁盘、mode 改回 fs；db 地图仅置 `deleted_at=NULL`；标题冲突自动加后缀。C-5 新增 `allow_deleted` 查询参数，回收站内地图可被只读打开查看（`GET /maps/{id}/tree?allow_deleted=1`）。前端回收站每行新增「打开脑图」「取消删除」按钮。新增单测 2 例，后端 pytest 32/32 | 功能实现与实测 |
