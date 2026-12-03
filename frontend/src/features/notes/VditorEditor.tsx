@@ -1,6 +1,9 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Vditor from 'vditor';
 import 'vditor/dist/index.css';
+import { DiagramZoomDialog } from './DiagramZoom';
+import { ensureMermaidTuned } from './mermaidSetup';
+import { enableTableColumnResize } from './tableResize';
 
 interface VditorEditorProps {
   /** 初始 Markdown 内容（仅首次挂载生效，后续用 setValue 同步） */
@@ -199,8 +202,10 @@ export function VditorEditor({
 }: VditorEditorProps): JSX.Element {
   const hostRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<Vditor | null>(null);
-  /** 大纲增强（按钮/高亮/重渲染恢复）的清理函数 */
-  const outlineCleanupRef = useRef<(() => void) | null>(null);
+  /** 编辑器增强（大纲按钮/高亮/Mermaid 点击放大）的清理函数 */
+  const editorCleanupRef = useRef<(() => void) | null>(null);
+  /** 当前查看大图的 Mermaid SVG（null 表示未打开） */
+  const [diagramSvg, setDiagramSvg] = useState<SVGSVGElement | null>(null);
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
   const onReadyRef = useRef(onReady);
@@ -215,7 +220,11 @@ export function VditorEditor({
     let disposed = false;
     let instance: Vditor | null = null;
 
-    try {
+    // 先加载并调优 Mermaid（走线/间距），保证编辑区首次渲染即使用统一配置
+    void (async () => {
+      await ensureMermaidTuned();
+      if (disposed || !hostRef.current) return;
+      try {
       instance = new Vditor(host, {
         cdn: '/vditor',
         lang: 'zh_CN',
@@ -360,9 +369,30 @@ export function VditorEditor({
             if (outlineEl && getComputedStyle(outlineEl).display === 'none') {
               instance.vditor.outline.toggle(instance.vditor, true, false);
             }
-            // 大纲增强：展开/收起按钮 + 滚动静默高亮（默认收起到一级）
-            outlineCleanupRef.current?.();
-            outlineCleanupRef.current = enhanceOutline(instance);
+            // 大纲增强 + 编辑态 Mermaid 点击放大（与预览共用 DiagramZoomDialog）
+            editorCleanupRef.current?.();
+            const cleanupOutline = enhanceOutline(instance);
+            const irRoot = instance.vditor?.ir?.element as HTMLElement | undefined;
+            const onDiagramClick = (event: MouseEvent): void => {
+              const target = event.target;
+              if (!(target instanceof Element)) return;
+              // 复制按钮等交互保持原生行为
+              if (target.closest('.vditor-copy, button')) return;
+              const svg = target.closest('.language-mermaid')?.querySelector('svg');
+              if (!svg) return;
+              // 阻止 Vditor 将代码块切回源码编辑，直接打开大图
+              event.preventDefault();
+              event.stopPropagation();
+              setDiagramSvg(svg as SVGSVGElement);
+            };
+            irRoot?.addEventListener('click', onDiagramClick, true);
+            // 表格列宽可拖动调整（与预览一致，不向表格注入节点）
+            const cleanupTables = irRoot ? enableTableColumnResize(irRoot) : () => {};
+            editorCleanupRef.current = () => {
+              cleanupOutline();
+              cleanupTables();
+              irRoot?.removeEventListener('click', onDiagramClick, true);
+            };
             onReadyRef.current?.(instance);
           }
         },
@@ -370,11 +400,12 @@ export function VditorEditor({
     } catch (error) {
       console.error('[linkmind] Vditor 初始化失败:', error);
     }
+    })();
 
     return () => {
       disposed = true;
-      outlineCleanupRef.current?.();
-      outlineCleanupRef.current = null;
+      editorCleanupRef.current?.();
+      editorCleanupRef.current = null;
       instanceRef.current = null;
       try {
         instance?.destroy();
@@ -402,7 +433,12 @@ export function VditorEditor({
     else v.enable();
   }, [disabled]);
 
-  return <div ref={hostRef} className="lm-vditor-editor" />;
+  return (
+    <>
+      <div ref={hostRef} className="lm-vditor-editor" />
+      {diagramSvg && <DiagramZoomDialog svg={diagramSvg} onClose={() => setDiagramSvg(null)} />}
+    </>
+  );
 }
 
 export default VditorEditor;

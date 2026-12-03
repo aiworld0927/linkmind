@@ -1,6 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { CSSProperties, MouseEvent as ReactMouseEvent, ReactNode } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import type { MouseEvent as ReactMouseEvent, ReactNode } from 'react';
 import Vditor from 'vditor';
+import { DiagramZoomDialog } from './DiagramZoom';
+import { ensureMermaidTuned } from './mermaidSetup';
+import { enableTableColumnResize } from './tableResize';
 
 interface MarkdownHeading {
   id: string;
@@ -67,18 +70,14 @@ async function copyCode(button: HTMLButtonElement, text: string): Promise<void> 
  */
 export function MarkdownView({ markdown, grip }: MarkdownViewProps) {
   const contentRef = useRef<HTMLDivElement>(null);
-  const diagramHostRef = useRef<HTMLDivElement>(null);
   const renderVersionRef = useRef(0);
+  /** 表格列宽拖拽清理函数（每次重渲染前释放旧监听） */
+  const tableResizeCleanupRef = useRef<(() => void) | null>(null);
   // StrictMode 会触发空内容预览与数据加载后的正文预览；串行执行避免旧渲染覆盖新内容
   const renderQueueRef = useRef<Promise<void>>(Promise.resolve());
   const [headings, setHeadings] = useState<MarkdownHeading[]>([]);
   const [activeId, setActiveId] = useState('');
   const [diagram, setDiagram] = useState<SVGSVGElement | null>(null);
-  const [diagramZoom, setDiagramZoom] = useState(1);
-  const diagramZoomRef = useRef(1);
-  diagramZoomRef.current = diagramZoom;
-  // 滚轮缩放后需要把滚动位置同步到鼠标所指的新坐标
-  const pendingDiagramScrollRef = useRef<{ left: number; top: number } | null>(null);
 
   useEffect(() => {
     const content = contentRef.current;
@@ -89,6 +88,9 @@ export function MarkdownView({ markdown, grip }: MarkdownViewProps) {
 
     const render = async (): Promise<void> => {
       // 排队期间如果已有更新内容，直接跳过这次过期渲染
+      if (cancelled || version !== renderVersionRef.current) return;
+      // 先加载并调优 Mermaid，保证首次渲染即使用统一的走线/间距配置
+      await ensureMermaidTuned();
       if (cancelled || version !== renderVersionRef.current) return;
       try {
         await Vditor.preview(content, markdown, {
@@ -123,6 +125,10 @@ export function MarkdownView({ markdown, grip }: MarkdownViewProps) {
               button.setAttribute('aria-label', `复制第 ${index + 1} 段代码`);
               pre.appendChild(button);
             });
+
+            // 表格列宽可拖动调整
+            tableResizeCleanupRef.current?.();
+            tableResizeCleanupRef.current = enableTableColumnResize(content);
           },
         });
       } catch (error: unknown) {
@@ -138,6 +144,9 @@ export function MarkdownView({ markdown, grip }: MarkdownViewProps) {
 
     return () => {
       cancelled = true;
+      // 卸载或重渲染时释放表格列宽拖拽监听
+      tableResizeCleanupRef.current?.();
+      tableResizeCleanupRef.current = null;
     };
   }, [markdown]);
 
@@ -159,98 +168,7 @@ export function MarkdownView({ markdown, grip }: MarkdownViewProps) {
     return () => window.removeEventListener('scroll', updateActive, true);
   }, [headings]);
 
-  // 克隆已渲染的 SVG，避免重新执行 Mermaid，也不向弹窗注入未信任的 HTML 字符串
-  useEffect(() => {
-    const host = diagramHostRef.current;
-    if (!diagram || !host) return;
-    const clone = diagram.cloneNode(true) as SVGSVGElement;
-    clone.removeAttribute('width');
-    clone.removeAttribute('height');
-    clone.style.maxWidth = 'none';
-    clone.setAttribute('aria-label', 'Mermaid 大图预览');
-    host.replaceChildren(clone);
-    return () => host.replaceChildren();
-  }, [diagram]);
-
-  useLayoutEffect(() => {
-    const canvas = diagramHostRef.current;
-    const pending = pendingDiagramScrollRef.current;
-    if (!canvas || !pending) return;
-    canvas.scrollLeft = pending.left;
-    canvas.scrollTop = pending.top;
-    pendingDiagramScrollRef.current = null;
-  }, [diagramZoom]);
-
-  // 大图画布：左键抓取平移 + 以鼠标位置为中心的滚轮缩放，交互与脑图画布一致
-  useEffect(() => {
-    const canvas = diagramHostRef.current;
-    if (!diagram || !canvas) return;
-
-    let drag: { x: number; y: number; left: number; top: number } | null = null;
-
-    const onMouseDown = (event: MouseEvent): void => {
-      if (event.button !== 0) return;
-      drag = {
-        x: event.clientX,
-        y: event.clientY,
-        left: canvas.scrollLeft,
-        top: canvas.scrollTop,
-      };
-      canvas.classList.add('dragging');
-      // 禁止 SVG 文本选中和原生图片拖拽，避免与抓取平移冲突
-      event.preventDefault();
-    };
-    const onMouseMove = (event: MouseEvent): void => {
-      if (!drag) return;
-      canvas.scrollLeft = drag.left - (event.clientX - drag.x);
-      canvas.scrollTop = drag.top - (event.clientY - drag.y);
-    };
-    const onMouseUp = (): void => {
-      drag = null;
-      canvas.classList.remove('dragging');
-    };
-    const onWheel = (event: WheelEvent): void => {
-      event.preventDefault();
-      const previousZoom = diagramZoomRef.current;
-      const factor = event.deltaY < 0 ? 1.12 : 0.89;
-      const nextZoom = Math.max(0.5, Math.min(3, previousZoom * factor));
-      if (Math.abs(nextZoom - previousZoom) < 0.001) return;
-
-      const rect = canvas.getBoundingClientRect();
-      const mouseX = event.clientX - rect.left;
-      const mouseY = event.clientY - rect.top;
-      const contentX = canvas.scrollLeft + mouseX;
-      const contentY = canvas.scrollTop + mouseY;
-      pendingDiagramScrollRef.current = {
-        left: contentX * (nextZoom / previousZoom) - mouseX,
-        top: contentY * (nextZoom / previousZoom) - mouseY,
-      };
-      // 连续滚轮事件可能先于 React 渲染到达，需要立即更新 ref 作为下次缩放基准
-      diagramZoomRef.current = nextZoom;
-      setDiagramZoom(nextZoom);
-    };
-
-    canvas.addEventListener('mousedown', onMouseDown);
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-    canvas.addEventListener('wheel', onWheel, { passive: false });
-    return () => {
-      canvas.removeEventListener('mousedown', onMouseDown);
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-      canvas.removeEventListener('wheel', onWheel);
-      canvas.classList.remove('dragging');
-    };
-  }, [diagram]);
-
-  useEffect(() => {
-    if (!diagram) return;
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setDiagram(null);
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [diagram]);
+  // 克隆与缩放/拖动交互统一由 DiagramZoomDialog 处理（编辑模式共用同一组件）
 
   const jumpTo = (id: string): void => {
     setActiveId(id);
@@ -272,10 +190,7 @@ export function MarkdownView({ markdown, grip }: MarkdownViewProps) {
 
     const mermaid = target.closest('.language-mermaid');
     const svg = mermaid?.querySelector<SVGSVGElement>('svg');
-    if (svg) {
-      setDiagramZoom(1);
-      setDiagram(svg);
-    }
+    if (svg) setDiagram(svg);
   };
 
   return (
@@ -302,35 +217,7 @@ export function MarkdownView({ markdown, grip }: MarkdownViewProps) {
         {grip}
       </div>
 
-      {diagram && (
-        <div className="lm-diagram-modal" role="dialog" aria-modal="true" aria-label="Mermaid 大图预览">
-          <div className="lm-diagram-dialog">
-            <div className="lm-diagram-toolbar">
-              <b>Mermaid 图预览</b>
-              <span className="lm-diagram-hint">拖动平移 · 滚轮缩放</span>
-              <span style={{ flex: 1 }} />
-              <button className="mini" type="button" onClick={() => setDiagramZoom((zoom) => Math.max(0.5, zoom - 0.25))} disabled={diagramZoom <= 0.5}>
-                −
-              </button>
-              <button className="mini lm-diagram-zoom" type="button" onClick={() => setDiagramZoom(1)} title="恢复 100%">
-                {Math.round(diagramZoom * 100)}%
-              </button>
-              <button className="mini" type="button" onClick={() => setDiagramZoom((zoom) => Math.min(3, zoom + 0.25))} disabled={diagramZoom >= 3}>
-                +
-              </button>
-              <button className="mini" type="button" onClick={() => setDiagram(null)} autoFocus>
-                关闭
-              </button>
-            </div>
-            <div
-              ref={diagramHostRef}
-              className="lm-diagram-canvas"
-              title="按住鼠标左键拖动平移，滚动滚轮缩放"
-              style={{ '--diagram-zoom': diagramZoom } as CSSProperties}
-            />
-          </div>
-        </div>
-      )}
+      {diagram && <DiagramZoomDialog svg={diagram} onClose={() => setDiagram(null)} />}
     </>
   );
 }

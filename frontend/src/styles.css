@@ -1604,6 +1604,33 @@ table.files tr:hover td {
   word-wrap: normal !important;
   line-height: 1.6;
 }
+/* 编辑态 Mermaid：提示可点击放大（与预览一致） */
+.lm-vditor-editor .language-mermaid svg {
+  cursor: zoom-in;
+}
+
+/* 表格列宽拖拽手柄（预览/编辑共用，浮动于单元格右边缘） */
+.lm-col-resize {
+  position: fixed;
+  z-index: 2500;
+  display: none;
+  width: 7px;
+  border-radius: 4px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.lm-col-resize::after {
+  content: '';
+  position: absolute;
+  inset: 0 2px;
+  border-radius: 2px;
+  background: var(--blue, #1d4ed8);
+  opacity: 0.35;
+}
+.lm-col-resize:hover::after {
+  opacity: 1;
+}
+
 /* Vditor 内置大纲增强：展开/收起按钮 + 当前章节高亮 */
 .lm-outline .lm-outline-tools {
   display: flex;

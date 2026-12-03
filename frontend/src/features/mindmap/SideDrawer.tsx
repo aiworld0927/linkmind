@@ -92,7 +92,7 @@ export function SideDrawer(): JSX.Element {
                         payload.mapId,
                       )}&nodeId=${encodeURIComponent(payload.nodeId)}&propId=${encodeURIComponent(
                         payload.propId,
-                      )}&propIndex=${payload.propIndex}&mode=view`,
+                      )}&propIndex=${payload.propIndex}&mode=edit`,
                     );
                   }}
                 />

@@ -110,7 +110,7 @@ function noteToMarkdown(note: NoteDetail): string {
 
 /**
  * 笔记详情页：
- * - mode=edit 进入 Vditor ir 即时渲染模式
+ * - 默认进入 Vditor ir 编辑模式（打开文档即可编辑）
  * - mode=view 进入预览态
  * - 数据来自 F-1，保存调用 F-2，均以后端数据库为准
  */
@@ -123,7 +123,8 @@ export function NotePage(): JSX.Element {
   const mapId = params.get('mapId');
   const nodeId = params.get('nodeId');
   const propId = params.get('propId');
-  const initialMode = (params.get('mode') as 'view' | 'edit') || 'view';
+  // 打开文档默认进入编辑模式；仅显式传 mode=view 时查看预览
+  const initialMode = (params.get('mode') as 'view' | 'edit') || 'edit';
 
   const [mode, setMode] = useState<'view' | 'edit'>(initialMode);
   const [draft, setDraft] = useState(md);
