@@ -138,10 +138,26 @@ function handleIndentTab(
   };
 
   if (!open) return <div id="modal" />;
+
+  // 弹窗内按回车 = 点击右下角主按钮（创建/保存等）
+  // 排除：多行输入框（需换行）、按钮（自身已响应回车）、输入法组合态、处理中状态
+  const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>): void => {
+    if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+    const target = event.target as HTMLElement;
+    if (target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON') return;
+    if (busy || !onOk) return;
+    event.preventDefault();
+    void handleOk();
+  };
+
   return (
     // 遮罩空白点击不关闭，避免误触丢失未保存内容；仅关闭/取消按钮退出
     <div id="modal" className="on">
-      <div className="modal" style={bodyMaxWidth ? { width: bodyMaxWidth } : undefined}>
+      <div
+        className="modal"
+        style={bodyMaxWidth ? { width: bodyMaxWidth } : undefined}
+        onKeyDown={handleKeyDown}
+      >
         <div className="modal-hd">
           <b>{title}</b>
           <button className="mini" onClick={onClose}>
