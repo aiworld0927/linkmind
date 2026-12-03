@@ -3,3 +3,6 @@ dist
 .vite
 .DS_Store
 *.log
+
+# Vditor 运行时资源由构建阶段从 node_modules 复制，禁止使用本地手工副本（避免版本漂移）
+public/vditor

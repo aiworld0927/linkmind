@@ -183,7 +183,7 @@ function enhanceOutline(editor: Vditor): () => void {
  * Vditor 编辑器组件 — Typora 体验（ir 即时渲染模式）。
  * 关键约定：
  * - 只初始化一次（effect 依赖为空），避免 React StrictMode / 重渲染反复创建
- * - 资源走本地 /vditor（public/vditor），不依赖外网 CDN
+ * - 资源走本地 /vditor（构建/开发时由 node_modules/vditor/dist 提供），不依赖外网 CDN
  * - 卸载时 destroy 并清空容器，防止 StrictMode 二次挂载时残留 DOM 报错
  * - 外部内容变化用 setValue 同步，不重建实例
  * - 快捷键默认对齐 Typora（Windows/Linux 用 Ctrl，macOS 用 Cmd），见 keydown 配置

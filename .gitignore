@@ -10,3 +10,5 @@ dist/
 build/
 *.log
 .node
+# Vditor 运行时资源由 node_modules/vditor/dist 在开发/构建时提供，不纳入版本管理
+frontend/public/vditor/
