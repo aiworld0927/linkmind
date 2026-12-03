@@ -25,8 +25,8 @@ const SHORTCUTS: Array<[string, string]> = [
   ['Ctrl/⌘ + S', '保存'],
 ];
 
-/** 正文宽度：编辑模式默认 1600、最大 2400；预览模式默认铺满（full），均可拖右侧手柄或点顶栏「−/＋」调整 */
-const NOTE_WIDTH_KEY = 'lm.note.width.v3';
+/** 正文宽度：编辑/预览均默认自适应铺满（full），可拖右侧手柄或点顶栏「−/＋」调整，选择会被记忆 */
+const NOTE_WIDTH_KEY = 'lm.note.width.v4';
 const PREVIEW_WIDTH_KEY = 'lm.note.preview.width';
 const NOTE_WIDTH_DEFAULT = 1600;
 const NOTE_WIDTH_MIN = 560;
@@ -34,16 +34,18 @@ const NOTE_WIDTH_MAX = 2400;
 /** 顶栏宽度微调步长 */
 const NOTE_WIDTH_STEP = 80;
 
-/** 预览宽度：'full' 表示铺满顶栏以下的可用区域 */
-type PreviewWidth = 'full' | number;
+/** 正文宽度：'full' 表示铺满顶栏以下的可用区域 */
+type NoteWidth = 'full' | number;
 
-function readNoteWidth(): number {
-  const raw = Number(window.localStorage.getItem(NOTE_WIDTH_KEY));
-  if (Number.isFinite(raw) && raw >= NOTE_WIDTH_MIN && raw <= NOTE_WIDTH_MAX) return raw;
-  return NOTE_WIDTH_DEFAULT;
+function readNoteWidth(): NoteWidth {
+  const raw = window.localStorage.getItem(NOTE_WIDTH_KEY);
+  if (!raw || raw === 'full') return 'full';
+  const value = Number(raw);
+  if (Number.isFinite(value) && value >= NOTE_WIDTH_MIN && value <= NOTE_WIDTH_MAX) return value;
+  return 'full';
 }
 
-function readPreviewWidth(): PreviewWidth {
+function readPreviewWidth(): NoteWidth {
   const raw = window.localStorage.getItem(PREVIEW_WIDTH_KEY);
   if (!raw || raw === 'full') return 'full';
   const value = Number(raw);
@@ -130,8 +132,8 @@ export function NotePage(): JSX.Element {
   const [draft, setDraft] = useState(md);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [contentWidth, setContentWidth] = useState<number>(readNoteWidth);
-  const [previewWidth, setPreviewWidth] = useState<PreviewWidth>(readPreviewWidth);
+  const [contentWidth, setContentWidth] = useState<NoteWidth>(readNoteWidth);
+  const [previewWidth, setPreviewWidth] = useState<NoteWidth>(readPreviewWidth);
   const vditorRef = useRef<import('vditor').default | null>(null);
 
   const setActiveMap = useAppStore((s) => s.setActiveMap);
@@ -192,7 +194,7 @@ export function NotePage(): JSX.Element {
   const canSave = Boolean(mapId && nodeId && propId);
   const isEditMode = mode === 'edit' && canSave;
 
-  // 分别记忆编辑/预览宽度：预览默认 full，编辑默认 1600
+  // 分别记忆编辑/预览宽度：两者默认均为 full（自适应铺满）
   useEffect(() => {
     window.localStorage.setItem(NOTE_WIDTH_KEY, String(contentWidth));
   }, [contentWidth]);
@@ -200,19 +202,19 @@ export function NotePage(): JSX.Element {
     window.localStorage.setItem(PREVIEW_WIDTH_KEY, String(previewWidth));
   }, [previewWidth]);
 
-  /** 拖动正文右侧手柄调整宽度：向右拖变宽；双击编辑态恢复 1600、预览态恢复铺满 */
+  /** 拖动正文右侧手柄调整宽度：向右拖变宽；双击恢复自适应铺满 */
   const startResize = useCallback(
     (event: React.MouseEvent<HTMLDivElement>) => {
       event.preventDefault();
       const startX = event.clientX;
       const edit = mode === 'edit' && canSave;
-      // 预览处于铺满状态时以当前实际渲染宽度作为拖拽起点
-      const articleWidth = document.querySelector('.lm-note-article')?.getBoundingClientRect().width;
-      const startWidth = edit
-        ? contentWidth
-        : previewWidth === 'full'
-          ? Math.round(articleWidth ?? NOTE_WIDTH_DEFAULT)
-          : previewWidth;
+      const currentWidth = edit ? contentWidth : previewWidth;
+      // 铺满状态时以当前实际渲染宽度作为拖拽起点
+      const columnWidth = document
+        .querySelector(edit ? '.lm-note-column' : '.lm-note-article')
+        ?.getBoundingClientRect().width;
+      const startWidth =
+        currentWidth === 'full' ? Math.round(columnWidth ?? NOTE_WIDTH_DEFAULT) : currentWidth;
       const maxWidth = Math.max(NOTE_WIDTH_MAX, startWidth);
       const grip = event.currentTarget;
       grip.classList.add('active');
@@ -244,23 +246,28 @@ export function NotePage(): JSX.Element {
       role="separator"
       aria-orientation="vertical"
       aria-label="拖动调整正文宽度"
-      title={isEditMode ? '拖动调整正文宽度，双击恢复默认' : '拖动调整正文宽度，双击恢复全宽'}
+      title="拖动调整正文宽度，双击恢复铺满"
       onMouseDown={startResize}
-      onDoubleClick={() =>
-        isEditMode ? setContentWidth(NOTE_WIDTH_DEFAULT) : setPreviewWidth('full')
-      }
+      onDoubleClick={() => (isEditMode ? setContentWidth('full') : setPreviewWidth('full'))}
     />
   );
 
-  // 内联变量仅在有明确像素宽度时注入；预览 full 由 .is-full 铺满
-  const bodyWidthPx = isEditMode ? contentWidth : previewWidth === 'full' ? null : previewWidth;
+  const activeWidth = isEditMode ? contentWidth : previewWidth;
+  // 内联变量仅在有明确像素宽度时注入；full 由 .is-full 铺满（编辑/预览通用）
+  const bodyWidthPx = activeWidth === 'full' ? null : activeWidth;
 
-  /** 预览当前可用宽度（扣掉页面内边距、间距与大纲占位），用于判断是否回到「铺满」 */
+  /** 当前可用宽度（编辑态扣掉 Vditor 左右各 50px 内边距；预览态扣掉页面内边距、间距与大纲占位） */
   const measureAvailable = (): number => {
     const body = document.querySelector('.lm-note-body') as HTMLElement | null;
+    if (!body) return NOTE_WIDTH_MAX;
+    if (isEditMode) {
+      // 编辑态容器宽度会随 --note-width 变化，需取不受 max-width 限制的父级宽度
+      const hostWidth = body.parentElement?.clientWidth ?? NOTE_WIDTH_MAX;
+      return Math.max(NOTE_WIDTH_MIN, Math.round(hostWidth - 100));
+    }
     const article = document.querySelector('.lm-note-article') as HTMLElement | null;
     const outline = document.querySelector('.lm-note-outline') as HTMLElement | null;
-    if (!body || !article) return NOTE_WIDTH_MAX;
+    if (!article) return NOTE_WIDTH_MAX;
     const cs = getComputedStyle(body);
     const padding = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight);
     const gap = parseFloat(cs.columnGap || '0') || 0;
@@ -269,35 +276,24 @@ export function NotePage(): JSX.Element {
     return Math.max(NOTE_WIDTH_MIN, Math.round(available));
   };
 
-  /** 顶栏 −/＋ 微调宽度；预览处于铺满时，按「−」先切到当前可见宽度再收窄 */
+  /** 顶栏 −/＋ 微调宽度；处于铺满时，按「−」先切到当前可见宽度再收窄，按「＋」保持铺满 */
   const stepWidth = (direction: 1 | -1): void => {
-    if (isEditMode) {
-      setContentWidth((w) =>
-        Math.min(NOTE_WIDTH_MAX, Math.max(NOTE_WIDTH_MIN, w + direction * NOTE_WIDTH_STEP)),
-      );
-      return;
-    }
+    const setWidth = isEditMode ? setContentWidth : setPreviewWidth;
     const available = measureAvailable();
-    if (previewWidth === 'full') {
-      if (direction < 0) {
-        setPreviewWidth(Math.max(NOTE_WIDTH_MIN, available - NOTE_WIDTH_STEP));
-      }
+    if (activeWidth === 'full') {
+      if (direction < 0) setWidth(Math.max(NOTE_WIDTH_MIN, available - NOTE_WIDTH_STEP));
       return;
     }
-    const next = previewWidth + direction * NOTE_WIDTH_STEP;
+    const next = activeWidth + direction * NOTE_WIDTH_STEP;
     // 放大到可见宽度即回到铺满，避免需要连点多次
     if (direction > 0 && next >= available) {
-      setPreviewWidth('full');
+      setWidth('full');
       return;
     }
-    setPreviewWidth(Math.min(NOTE_WIDTH_MAX, Math.max(NOTE_WIDTH_MIN, next)));
+    setWidth(Math.min(NOTE_WIDTH_MAX, Math.max(NOTE_WIDTH_MIN, next)));
   };
 
-  const widthText = isEditMode
-    ? String(contentWidth)
-    : previewWidth === 'full'
-      ? '铺满'
-      : String(previewWidth);
+  const widthText = activeWidth === 'full' ? '铺满' : String(activeWidth);
 
   return (
     <div className="lm-page">
@@ -349,7 +345,7 @@ export function NotePage(): JSX.Element {
       </div>
 
       <div
-        className={`lm-note-body${isEditMode ? ' is-edit' : ''}${!isEditMode && previewWidth === 'full' ? ' is-full' : ''}`}
+        className={`lm-note-body${isEditMode ? ' is-edit' : ''}${activeWidth === 'full' ? ' is-full' : ''}`}
         style={bodyWidthPx ? ({ '--note-width': `${bodyWidthPx}px` } as React.CSSProperties) : undefined}
       >
         {isEditMode ? (

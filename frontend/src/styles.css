@@ -1516,7 +1516,7 @@ table.files tr:hover td {
   color: var(--blue);
 }
 .lm-note-body {
-  /* 正文宽度由 NotePage 通过内联样式注入，预览/编辑共用一个值（编辑默认 1600） */
+  /* 正文宽度由 NotePage 通过内联样式注入；编辑/预览默认铺满（.is-full），该值仅作为固定宽度时的基准 */
   --note-width: 1600px;
   display: flex;
   align-items: flex-start;
