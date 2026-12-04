@@ -26,6 +26,11 @@ class Settings(BaseSettings):
     GIT_AUTHOR_EMAIL: str = "linkmind@local"
     GIT_OPERATION_TIMEOUT: int = 60
     GIT_MAX_FILE_BYTES: int = 256 * 1024
+    # ---- 当前工程 Git 管理（/api/v1/git/project/*）----
+    # 工程根目录：Docker 中挂载到 /app/demo；本地开发未设置时回退到仓库根目录。
+    GIT_PROJECT_ROOT: str = "/app/demo"
+    # 父级目录检测覆盖项：为空时使用工程根目录的上一级。
+    GIT_PROJECT_PARENT_ROOT: str = ""
 
     # ---- 鉴权：JWT + 匿名开关（docs/18 决策 3，不新增登录接口）----
     SECRET_KEY: str = "linkmind-dev-secret-change-me"

@@ -1,3 +1,8 @@
+# 环境变量说明：Compose 没有在 YAML 内声明 --env-file 的配置项（service.env_file 只注入容器，
+# 不参与 ${VAR} 插值）。Compose 会自动读取项目目录（本文件同目录 deploy/）下的 .env 用于插值，
+# 因此执行 `docker compose -f deploy/docker-compose.yml ...` 时无需再传 --env-file。
+# 如需切换其他环境文件，仍通过命令行 --env-file 或 COMPOSE_ENV_FILES 指定。
+
 x-logging: &default-logging
   logging:
     driver: json-file
@@ -85,11 +90,16 @@ services:
       - GIT_AUTHOR_EMAIL=${GIT_AUTHOR_EMAIL:-linkmind@local}
       - GIT_OPERATION_TIMEOUT=${GIT_OPERATION_TIMEOUT:-60}
       - GIT_MAX_FILE_BYTES=${GIT_MAX_FILE_BYTES:-262144}
+      # 当前工程 Git 管理：工程目录挂载到容器内 /app/demo
+      - GIT_PROJECT_ROOT=${GIT_PROJECT_ROOT:-/app/demo}
+      - GIT_PROJECT_PARENT_ROOT=${GIT_PROJECT_PARENT_ROOT:-}
       - PYTHONUNBUFFERED=1
     volumes:
-      # 知识仓库根目录需可写（真实 Git 提交/合并）
-      - ${KNOWLEDGE_HOST_PATH:-../docs/示例知识库}:/app/knowledge
-      - /coding/aipaas/docs:/app/aipaas
+      # 挂载目录统一由 deploy/.env 管理，容器内路径统一放在 /app 下
+      - ${KNOWLEDGE_HOST_PATH:-../docs/示例知识库}:${KNOWLEDGE_MOUNT_PATH:-/app/knowledge}
+      - ${AIPAAS_HOST_PATH:-../../aipaas/docs}:${AIPAAS_MOUNT_PATH:-/app/aipaas}
+      # 当前工程目录（默认 = ../demo）需可写，用于真实 Git 操作
+      - ${GIT_PROJECT_HOST_PATH:-../../demo}:${GIT_PROJECT_MOUNT_PATH:-/app/demo}
     depends_on:
       neo4j:
         condition: service_healthy

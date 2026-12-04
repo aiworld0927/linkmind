@@ -77,7 +77,8 @@ export function GitPage(): JSX.Element {
   };
 
   return (
-    <div id="wrap">
+    <div className="gp-page">
+      <div id="wrap">
       {/* 加载失败显式提示：覆盖网络不可达 / 401 / 后端 5xx 等场景 */}
       {error && (
         <div className="empty-state" role="alert" style={{ color: '#b91c1c' }}>
@@ -306,6 +307,7 @@ export function GitPage(): JSX.Element {
         openAddDialog={() => setRepoDialogOpen(true)}
         removeRepo={handleRemoveRepo}
       />
+      </div>
     </div>
   );
 }

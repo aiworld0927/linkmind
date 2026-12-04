@@ -56,7 +56,9 @@ fi
 #   - NEO4J_*                         → 图数据库
 #   - FRONTEND_PORT                   → 前端端口（最容易被覆盖）
 #   - JWT_SECRET / JWT_*              → 鉴权配置
-#   - GIT_*                           → Git 作者/提交配置（可能在全局 profile）
+#   - GIT_*                           → Git 作者/提交/工程目录配置（可能在全局 profile）
+#   - KNOWLEDGE_/AIPAAS_/DEMO_        → 挂载目录配置
+#   - COMPOSE_*                       → 防止外部指定的 env 文件/项目目录改变解析结果
 # 注意：这里只 unset 掉"和 LinkMind 相关的变量"，不动其他应用的变量。
 unset \
     POSTGRES_USER POSTGRES_PASSWORD POSTGRES_DB POSTGRES_HOST \
@@ -69,7 +71,11 @@ unset \
     JWT_SECRET JWT_ALGORITHM JWT_EXPIRE_MINUTES \
     ALLOW_ANONYMOUS CORS_ORIGINS SECRET_KEY \
     GIT_AUTHOR_NAME GIT_AUTHOR_EMAIL GIT_OPERATION_TIMEOUT GIT_MAX_FILE_BYTES \
-    KNOWLEDGE_ROOT KNOWLEDGE_HOST_PATH PYTHONUNBUFFERED
+    GIT_PROJECT_ROOT GIT_PROJECT_PARENT_ROOT GIT_PROJECT_HOST_PATH GIT_PROJECT_MOUNT_PATH \
+    KNOWLEDGE_ROOT KNOWLEDGE_HOST_PATH KNOWLEDGE_MOUNT_PATH \
+    AIPAAS_HOST_PATH AIPAAS_MOUNT_PATH \
+    FS_BROWSE_ROOTS PYTHONUNBUFFERED \
+    COMPOSE_ENV_FILES COMPOSE_PROJECT_DIRECTORY
 
 # ---- 4. 加载 LinkMind 自己的 .env ----
 if [[ ! -f "$_LINKMIND_ENV_FILE" ]]; then
@@ -94,6 +100,7 @@ if [[ "$_LINKMIND_SOURCED" -eq 1 ]]; then
     echo "[set_linkmind_env] ✓ 已在当前 shell 清除宿主环境污染并加载 deploy/.env" >&2
     echo "                   DATABASE_URL = ${DATABASE_URL:-<unset>}" >&2
     echo "                   FRONTEND_PORT = ${FRONTEND_PORT:-<unset>}" >&2
+    echo "                   GIT_PROJECT_ROOT = ${GIT_PROJECT_ROOT:-<unset>}" >&2
 else
     echo "[set_linkmind_env] ✓ 子进程模式：环境污染已清除，.env 变量已加载" >&2
     echo "                   （子进程退出后，这些变更不会保留到调用方 shell）" >&2

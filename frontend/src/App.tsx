@@ -4,6 +4,7 @@ import { ConfigProvider } from 'antd';
 import HomePage from '@/pages/HomePage';
 import MindMapPage from '@/pages/MindMapPage';
 import GitPage from '@/pages/GitPage';
+import GitProjectPage from '@/pages/GitProjectPage';
 import NotePage from '@/pages/NotePage';
 import Modals, { confirmSwitchMapMode } from '@/features/mindmap/Modals';
 import { useAppStore } from '@/store';
@@ -30,6 +31,8 @@ function TopBar(): JSX.Element {
   const activeMap = useAppStore((s) => s.maps.find((m) => m.id === s.activeMapId) ?? null);
 
   const isMindMap = location.pathname.startsWith('/map/');
+  /** Git 管理页携带的脑图 id，用于「返回脑图」 */
+  const gitMapId = new URLSearchParams(location.search).get('mapId');
 
   // 顶栏：全局快捷键 Escape 关闭弹窗
   useEffect(() => {
@@ -98,9 +101,6 @@ function TopBar(): JSX.Element {
         <div id="homeTools">
           <button className="mini" onClick={() => openModal({ kind: 'picker' })}>
             导入知识地图
-          </button>
-          <button className="mini" onClick={() => navigate('/git')}>
-            Git 管理
           </button>
           <button className="mini" onClick={doExport}>
             导出
@@ -184,10 +184,35 @@ function TopBar(): JSX.Element {
           >
             节点文档
           </button>
+          <button
+            className="mini"
+            title="查看当前工程的 Git 状态、分支与变更"
+            onClick={() =>
+              navigate(activeMap ? `/git?mapId=${encodeURIComponent(activeMap.id)}` : '/git')
+            }
+          >
+            Git 管理
+          </button>
         </div>
       )}
 
-      {location.pathname.startsWith('/git') && (
+      {location.pathname === '/git' && (
+        <div id="homeTools">
+          {gitMapId && (
+            <button
+              className="mini"
+              onClick={() => navigate(`/map/${encodeURIComponent(gitMapId)}`)}
+            >
+              ← 返回脑图
+            </button>
+          )}
+          <button className="mini" onClick={() => navigate('/')}>
+            返回首页
+          </button>
+        </div>
+      )}
+
+      {location.pathname === '/git/repos' && (
         <div id="homeTools">
           <a
             href="#/"
@@ -230,7 +255,8 @@ function RouterView(): JSX.Element {
         <Routes location={location} key={location.pathname}>
           <Route path="/" element={<HomePage />} />
           <Route path="/map/:mapId" element={<MindMapPage />} />
-          <Route path="/git" element={<GitPage />} />
+          <Route path="/git" element={<GitProjectPage />} />
+          <Route path="/git/repos" element={<GitPage />} />
           <Route path="/note" element={<NotePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

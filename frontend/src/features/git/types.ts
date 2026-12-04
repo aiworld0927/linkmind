@@ -101,3 +101,90 @@ export interface FsDirListing {
   dirs: FsDirEntry[];
   mdCount: number;
 }
+
+// ==========================================================================
+// 当前工程 Git 管理（/api/v1/git/project/*）
+// ==========================================================================
+
+export type GitProjectMode = 'project' | 'parent' | 'unmanaged';
+
+export interface GitProjectDetect {
+  project_path: string;
+  parent_path: string;
+  project_is_repo: boolean;
+  parent_is_repo: boolean;
+  repo_root: string | null;
+  managed: boolean;
+  mode: GitProjectMode;
+}
+
+export interface GitBranch {
+  name: string;
+  role: string;
+  upstream: string | null;
+  last_subject: string;
+  current: boolean;
+  remote: boolean;
+}
+
+export interface GitBranches {
+  local: GitBranch[];
+  remote: GitBranch[];
+}
+
+export interface GitFileStat {
+  additions: number;
+  deletions: number;
+}
+
+export interface GitProjectStatus {
+  detect: GitProjectDetect;
+  branch: string;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  remote: string | null;
+  merging: boolean;
+  files: GitFile[];
+  conflicts: GitConflict[];
+  counts: GitCounts;
+  branches: GitBranches;
+  log: GitCommit[];
+  file_stats: Record<string, GitFileStat>;
+  graph: string;
+}
+
+export interface GitProjectAction {
+  message: string;
+  status: GitProjectStatus;
+}
+
+export interface GitProjectInitPayload {
+  default_branch: string;
+  remote_url?: string | null;
+  create_gitignore: boolean;
+  initial_commit: boolean;
+}
+
+export type GitDiffLineType = 'context' | 'add' | 'del' | 'conflict';
+
+export interface GitDiffLine {
+  type: GitDiffLineType;
+  old_no: number | null;
+  new_no: number | null;
+  content: string;
+}
+
+export interface GitDiffHunk {
+  old_start: number;
+  new_start: number;
+  lines: GitDiffLine[];
+}
+
+export interface GitDiff {
+  path: string;
+  staged: boolean;
+  additions: number;
+  deletions: number;
+  hunks: GitDiffHunk[];
+}

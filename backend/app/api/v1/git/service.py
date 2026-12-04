@@ -24,9 +24,13 @@ from app.api.v1.git.models import GitRepoModel
 from app.api.v1.git.repository import GitRepository
 from app.api.v1.git.schemas import (
     GitActionOut,
+    GitBranchOut,
     GitCommitOut,
     GitConflict,
     GitCounts,
+    GitDiffHunk,
+    GitDiffLine,
+    GitDiffOut,
     GitFile,
     GitRepoOut,
 )
@@ -395,6 +399,322 @@ class GitService:
             raise BadRequestError("当前没有可放弃的合并")
         self._run("merge", "--abort")
         return "已放弃合并"
+
+    # ------------------------------------------------------------------ 当前工程扩展
+    def toplevel(self) -> str | None:
+        """返回所在 worktree 的根目录；非仓库返回 None。"""
+        if not self.repo_path.exists() or not self.repo_path.is_dir():
+            return None
+        result = self._run("rev-parse", "--show-toplevel", check=False)
+        if result.returncode != 0:
+            return None
+        return result.stdout.strip() or None
+
+    def init_project(
+        self,
+        default_branch: str = "main",
+        initial_commit: bool = True,
+        gitignore_text: str | None = None,
+    ) -> bool:
+        """初始化当前工程仓库；已存在仓库时返回 False。"""
+        if self.toplevel() == str(self.repo_path):
+            return False
+        self.repo_path.mkdir(parents=True, exist_ok=True)
+        self._run("init", "-b", default_branch)
+        if gitignore_text:
+            ignore_file = self.repo_path / ".gitignore"
+            if not ignore_file.exists():
+                ignore_file.write_text(gitignore_text, encoding="utf-8")
+        if initial_commit:
+            self._run("add", "-A")
+            staged = self._run("diff", "--cached", "--quiet", check=False)
+            if staged.returncode != 0:
+                self._run("commit", "-m", "Initial commit")
+        return True
+
+    def fetch(self) -> str:
+        self._run("fetch", "--prune")
+        return "fetch 完成"
+
+    def stage(self, paths: list[str]) -> str:
+        safe_paths = [self._safe_rel(path) for path in paths]
+        if not safe_paths:
+            raise BadRequestError("请选择要暂存的文件")
+        self._run("add", "--", *safe_paths)
+        return f"已暂存 {len(safe_paths)} 个文件"
+
+    def unstage(self, paths: list[str]) -> str:
+        safe_paths = [self._safe_rel(path) for path in paths]
+        if not safe_paths:
+            raise BadRequestError("请选择要取消暂存的文件")
+        has_head = self._run("rev-parse", "--verify", "HEAD", check=False).returncode == 0
+        if has_head:
+            self._run("reset", "-q", "HEAD", "--", *safe_paths)
+        else:
+            self._run("rm", "--cached", "--ignore-unmatch", "--", *safe_paths)
+        return f"已取消暂存 {len(safe_paths)} 个文件"
+
+    @staticmethod
+    def _branch_role(name: str) -> str:
+        if name in ("main", "master"):
+            return "main"
+        if name == "develop":
+            return "develop"
+        prefix = name.split("/", 1)[0]
+        return prefix if prefix in ("feature", "release", "hotfix") else "other"
+
+    def branches(self) -> tuple[list[GitBranchOut], list[GitBranchOut]]:
+        current = self.status().branch
+        local_out = self._run(
+            "for-each-ref",
+            "--format=%(refname:short)%09%(upstream:short)%09%(subject)",
+            "refs/heads",
+            check=False,
+        ).stdout
+        remote_out = self._run(
+            "for-each-ref",
+            "--format=%(refname:short)",
+            "refs/remotes",
+            check=False,
+        ).stdout
+
+        local: list[GitBranchOut] = []
+        for line in local_out.splitlines():
+            parts = line.split("\t", 2)
+            if not parts or not parts[0]:
+                continue
+            name = parts[0]
+            local.append(
+                GitBranchOut(
+                    name=name,
+                    role=self._branch_role(name),
+                    upstream=parts[1] or None if len(parts) > 1 else None,
+                    last_subject=parts[2] if len(parts) > 2 else "",
+                    current=name == current,
+                )
+            )
+
+        remote: list[GitBranchOut] = []
+        for name in remote_out.splitlines():
+            if not name or name.endswith("/HEAD") or "/" not in name:
+                continue
+            short = name.split("/", 1)[1]
+            remote.append(
+                GitBranchOut(
+                    name=name,
+                    role=self._branch_role(short),
+                    remote=True,
+                )
+            )
+        # 新仓库尚无提交时 refs/heads 为空，但当前分支仍应展示
+        if current and not any(item.name == current for item in local):
+            local.insert(
+                0,
+                GitBranchOut(name=current, role=self._branch_role(current), current=True),
+            )
+        return local, remote
+
+    @staticmethod
+    def _validate_branch_name(name: str) -> str:
+        raw = (name or "").strip()
+        if not raw or raw.startswith("-") or ".." in raw or raw.endswith("/"):
+            raise BadRequestError(f"非法分支名: {name!r}")
+        if not re.fullmatch(r"[A-Za-z0-9._/-]+", raw):
+            raise BadRequestError("分支名只能包含字母、数字、点、下划线、斜杠和短横线")
+        return raw
+
+    def create_branch(self, name: str, base: str | None = None) -> str:
+        branch = self._validate_branch_name(name)
+        if base:
+            base = self._validate_branch_name(base)
+            self._run("checkout", "-b", branch, base)
+        else:
+            self._run("checkout", "-b", branch)
+        return f"已创建并切换到 {branch}"
+
+    def switch_branch(self, name: str) -> str:
+        branch = self._validate_branch_name(name)
+        if self.status().branch == branch:
+            return f"已在 {branch}"
+        self._run("checkout", branch)
+        return f"已切换到 {branch}"
+
+    def delete_branch(self, name: str) -> str:
+        branch = self._validate_branch_name(name)
+        if self.status().branch == branch:
+            raise BadRequestError("不能删除当前分支")
+        result = self._run("branch", "-d", branch, check=False)
+        if result.returncode != 0:
+            message = (result.stderr or result.stdout or "删除分支失败").strip()
+            raise BadRequestError(message.splitlines()[-1])
+        return f"已删除本地分支 {branch}"
+
+    def merge_branch(self, name: str) -> str:
+        branch = self._validate_branch_name(name)
+        if self.status().branch == branch:
+            raise BadRequestError("不能合并当前分支")
+        result = self._run("merge", "--no-edit", branch, check=False)
+        if result.returncode == 0:
+            if "Already up to date" in result.stdout or "Already up-to-date" in result.stdout:
+                return "已是最新，无需合并"
+            return f"已合并 {branch}"
+        if self.status().conflicts:
+            return "合并产生冲突，请在冲突页解决"
+        message = (result.stderr or result.stdout or "合并失败").strip()
+        raise BadRequestError(message.splitlines()[-1] if message else "合并失败")
+
+    def log_all(self, limit: int = 30) -> list[GitCommitOut]:
+        result = self._run(
+            "log",
+            "--all",
+            f"-n{max(1, min(limit, 100))}",
+            "--pretty=format:" + self._LOG_FORMAT,
+            check=False,
+        )
+        return self._parse_log(result.stdout)
+
+    def graph_text(self, limit: int = 80) -> str:
+        result = self._run(
+            "log",
+            "--graph",
+            "--decorate",
+            "--oneline",
+            "--all",
+            f"-n{max(1, min(limit, 200))}",
+            check=False,
+        )
+        return result.stdout.strip()
+
+    def test_remote(self) -> tuple[bool, str, int]:
+        if self.remote_url() is None:
+            return False, "未配置 origin 远程地址", 0
+        result = self._run("ls-remote", "--heads", "origin", check=False)
+        if result.returncode != 0:
+            message = (result.stderr or result.stdout or "连接失败").strip()
+            return False, message.splitlines()[-1] if message else "连接失败", 0
+        heads = len([line for line in result.stdout.splitlines() if line.strip()])
+        return True, "连接成功", heads
+
+    def set_remote(self, url: str) -> str:
+        target = (url or "").strip()
+        if not target:
+            raise BadRequestError("远程地址不能为空")
+        self.ensure_remote(target)
+        return "远程地址已更新"
+
+    def numstat(self) -> dict[str, tuple[int, int]]:
+        """返回已跟踪文件的增删行数（工作区 + 暂存区合并）。"""
+        stats: dict[str, tuple[int, int]] = {}
+        for extra in ((), ("--cached",)):
+            result = self._run("diff", "--numstat", *extra, check=False)
+            for line in result.stdout.splitlines():
+                parts = line.split("\t")
+                if len(parts) < 3:
+                    continue
+                try:
+                    add = 0 if parts[0] == "-" else int(parts[0])
+                    delete = 0 if parts[1] == "-" else int(parts[1])
+                except ValueError:
+                    continue
+                old_add, old_del = stats.get(parts[2], (0, 0))
+                stats[parts[2]] = (old_add + add, old_del + delete)
+        return stats
+
+    def diff(self, path: str, staged: bool = False) -> GitDiffOut:
+        """解析单文件行级差异；未跟踪文件按全新增处理，冲突文件标记冲突行。"""
+        safe = self._safe_rel(path)
+        item = next((f for f in self.status().files if f.path == safe), None)
+
+        if item and item.conflict:
+            lines = self._read_working(safe).splitlines()
+            parsed = [
+                GitDiffLine(
+                    type="conflict" if re.match(r"^(<{7}|={7}|>{7})", line) else "context",
+                    old_no=index + 1,
+                    new_no=index + 1,
+                    content=line,
+                )
+                for index, line in enumerate(lines)
+            ]
+            return GitDiffOut(
+                path=safe,
+                staged=bool(item.staged),
+                hunks=[GitDiffHunk(old_start=1, new_start=1, lines=parsed)] if parsed else [],
+            )
+
+        if item and item.state == "untracked":
+            lines = self._read_working(safe).splitlines()
+            parsed = [
+                GitDiffLine(type="add", new_no=index + 1, content=line)
+                for index, line in enumerate(lines)
+            ]
+            return GitDiffOut(
+                path=safe,
+                staged=False,
+                additions=len(parsed),
+                hunks=[GitDiffHunk(old_start=0, new_start=1, lines=parsed)] if parsed else [],
+            )
+
+        args = ["diff", "--no-ext-diff", "--unified=3"]
+        if staged:
+            args.append("--cached")
+        args.extend(["--", safe])
+        text = self._run(*args, check=False).stdout
+        hunks = self._parse_unified(text)
+        additions = sum(1 for h in hunks for line in h.lines if line.type == "add")
+        deletions = sum(1 for h in hunks for line in h.lines if line.type == "del")
+        return GitDiffOut(
+            path=safe,
+            staged=staged,
+            additions=additions,
+            deletions=deletions,
+            hunks=hunks,
+        )
+
+    @staticmethod
+    def _parse_unified(text: str) -> list[GitDiffHunk]:
+        hunks: list[GitDiffHunk] = []
+        current: GitDiffHunk | None = None
+        old_no = 0
+        new_no = 0
+        header = re.compile(r"^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+        for line in text.splitlines():
+            if line.startswith("@@"):
+                match = header.match(line)
+                if not match:
+                    current = None
+                    continue
+                old_no = int(match.group(1))
+                new_no = int(match.group(2))
+                current = GitDiffHunk(old_start=old_no, new_start=new_no)
+                hunks.append(current)
+                continue
+            if current is None:
+                continue
+            if line.startswith("\\"):
+                continue
+            if line.startswith("+") and not line.startswith("+++"):
+                current.lines.append(
+                    GitDiffLine(type="add", new_no=new_no, content=line[1:])
+                )
+                new_no += 1
+            elif line.startswith("-") and not line.startswith("---"):
+                current.lines.append(
+                    GitDiffLine(type="del", old_no=old_no, content=line[1:])
+                )
+                old_no += 1
+            elif line.startswith(" "):
+                current.lines.append(
+                    GitDiffLine(
+                        type="context",
+                        old_no=old_no,
+                        new_no=new_no,
+                        content=line[1:],
+                    )
+                )
+                old_no += 1
+                new_no += 1
+        return hunks
 
     # ------------------------------------------------------------------ 工具
     def remote_url(self) -> str | None:

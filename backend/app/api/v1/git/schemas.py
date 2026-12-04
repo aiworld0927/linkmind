@@ -114,3 +114,134 @@ class ConflictResolveIn(BaseModel):
         if self.strategy == "content" and self.content is None:
             raise ValueError("使用自定义内容时必须提供 content")
         return self
+
+
+# ==========================================================================
+# 当前工程 Git 管理（/api/v1/git/project/*）
+# ==========================================================================
+
+GitProjectMode = Literal["project", "parent", "unmanaged"]
+
+
+class GitProjectDetectOut(BaseModel):
+    """工程 Git 识别结果：当前目录优先，其次检查上一级父目录。"""
+
+    project_path: str
+    parent_path: str
+    project_is_repo: bool = False
+    parent_is_repo: bool = False
+    repo_root: str | None = None
+    managed: bool = False
+    mode: GitProjectMode = "unmanaged"
+
+
+class GitBranchOut(BaseModel):
+    name: str
+    role: str = "other"  # main / develop / feature / release / hotfix / other
+    upstream: str | None = None
+    last_subject: str = ""
+    current: bool = False
+    remote: bool = False
+
+
+class GitBranchesOut(BaseModel):
+    local: list[GitBranchOut] = Field(default_factory=list)
+    remote: list[GitBranchOut] = Field(default_factory=list)
+
+
+class GitFileStat(BaseModel):
+    additions: int = 0
+    deletions: int = 0
+
+
+class GitProjectStatusOut(BaseModel):
+    """工程 Git 工作台快照。"""
+
+    detect: GitProjectDetectOut
+    branch: str = ""
+    upstream: str | None = None
+    ahead: int = 0
+    behind: int = 0
+    remote: str | None = None
+    merging: bool = False
+    files: list[GitFile] = Field(default_factory=list)
+    conflicts: list[GitConflict] = Field(default_factory=list)
+    counts: GitCounts = Field(default_factory=GitCounts)
+    branches: GitBranchesOut = Field(default_factory=GitBranchesOut)
+    log: list[GitCommitOut] = Field(default_factory=list)
+    file_stats: dict[str, GitFileStat] = Field(default_factory=dict)
+    graph: str = ""
+
+
+class GitProjectInitIn(BaseModel):
+    default_branch: str = Field(default="main", min_length=1, max_length=120)
+    remote_url: str | None = Field(default=None, max_length=1024)
+    create_gitignore: bool = True
+    initial_commit: bool = True
+
+
+class GitRemoteIn(BaseModel):
+    url: str = Field(min_length=1, max_length=1024)
+
+
+class GitRemoteOut(BaseModel):
+    url: str | None = None
+
+
+class GitRemoteTestOut(BaseModel):
+    ok: bool
+    message: str
+    heads: int = 0
+
+
+class GitStageIn(BaseModel):
+    paths: list[str] = Field(min_length=1)
+
+
+class GitProjectCommitIn(BaseModel):
+    message: str = Field(min_length=1, max_length=500)
+    paths: list[str] | None = None
+    all: bool = False
+
+    @model_validator(mode="after")
+    def _require_target(self) -> "GitProjectCommitIn":
+        if not self.all and not self.paths:
+            raise ValueError("请选择要提交的文件，或勾选提交全部变更")
+        return self
+
+
+class GitBranchCreateIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    base: str | None = Field(default=None, max_length=120)
+
+
+class GitBranchRefIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+
+
+class GitDiffLine(BaseModel):
+    type: Literal["context", "add", "del", "conflict"]
+    old_no: int | None = None
+    new_no: int | None = None
+    content: str = ""
+
+
+class GitDiffHunk(BaseModel):
+    old_start: int = 0
+    new_start: int = 0
+    lines: list[GitDiffLine] = Field(default_factory=list)
+
+
+class GitDiffOut(BaseModel):
+    path: str
+    staged: bool = False
+    additions: int = 0
+    deletions: int = 0
+    hunks: list[GitDiffHunk] = Field(default_factory=list)
+
+
+class GitProjectActionOut(BaseModel):
+    """工程 Git 操作结果：消息 + 最新快照，前端一次请求即可刷新。"""
+
+    message: str
+    status: GitProjectStatusOut

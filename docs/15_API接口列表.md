@@ -1,19 +1,20 @@
 # API 接口列表（前端视角梳理）
 
 > 本文档基于前端工程源码（React 18 + TypeScript + Vite，`frontend/src`）与后端实际实现（FastAPI，`backend/app`）梳理，
-> 覆盖 **31 项业务接口 + 3 项健康检查** 的契约、前端调用状态与已修复差异。
+> 覆盖 **57 项业务接口 + 3 项健康检查** 的契约、前端调用状态与已修复差异。
 >
 > 梳理日期：2026-11-26（2026-11-27 复测与路径校正）
-> 版本：v1.16（2026-12-02 回收站增强：C-22 取消删除、C-5 allow_deleted 打开已删除地图查看）
+> 版本：v1.17（2026-12-04 新增当前工程 Git 管理：P-1～P-21）
 > 前端 API 统一前缀：`/api/v1`（见 [utils/http.ts L7](file:///coding/linkmind/frontend/src/utils/http.ts#L7)、[git/api.ts L11](file:///coding/linkmind/frontend/src/features/git/api.ts#L11)）
 > 统一响应包裹：`{ code: number, msg: string, data: T }`，前端约定 `code === 200` 为成功
 > （见 [http.ts L37-61](file:///coding/linkmind/frontend/src/utils/http.ts#L37-L61)）
 
 **屏幕与模块对应关系**：
-- 第一屏（首页 `/`）：地图列表、新建/编辑/删除地图、导入知识地图、导出、Git 管理入口
-- 第二屏（脑图页 `/map/:mapId`）：节点增删改（右键菜单）、属性/文档增删改（属性抽屉）、画布交互
+- 第一屏（首页 `/`）：地图列表、新建/编辑/删除地图、导入知识地图、导出
+- 第二屏（脑图页 `/map/:mapId`）：节点增删改（右键菜单）、属性/文档增删改（属性抽屉）、画布交互、**Git 管理入口**
 - 第三屏（笔记页 `/note`）：笔记读取与编辑（Vditor），保存通过 F-2 落库
-- Git 管理页（`/git`）：仓库登记、提交、拉取、推送、冲突处理
+- Git 管理页（`/git`）：**当前工程**识别、初始化、变更、分支、远程、冲突、GitFlow / 历史
+- 知识仓库页（`/git/repos`）：知识仓库登记、提交、拉取、推送、冲突处理（保留兼容）
 
 ---
 
@@ -60,6 +61,7 @@
 | 34 | 知识地图 | FS 模式切到 DB 模式（扫盘落库） | POST | `/api/v1/maps/{map_id}/sync-to-db` | 已调用（顶栏与编辑弹窗「切换为 DB真源」） | [maps router](file:///coding/linkmind/backend/app/api/v1/mindmap/routers/maps.py) |
 | 35 | 知识地图 | TXT 大纲文本导入 | POST | `/api/v1/maps/import-text` | 已调用（导入弹窗「DB真源模式」页签） | [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
 | 36 | 知识地图 | TXT 大纲整体替换结构 | PUT | `/api/v1/maps/{map_id}/outline` | 已调用（脑图顶栏「大纲编辑」，仅 DB 真源） | [Modals.tsx](file:///coding/linkmind/frontend/src/features/mindmap/Modals.tsx) |
+| 37-57 | 当前工程 Git | 工程识别、工作台、初始化、远程、分支、暂存、提交、拉取、推送、差异、冲突（P-1～P-21） | GET/POST/PUT | `/api/v1/git/project/*` | 已调用（脑图顶栏「Git 管理」→ `/git`） | [projectApi.ts](file:///coding/linkmind/frontend/src/features/git/projectApi.ts) |
 
 - 「已调用」= 前端组件/store 中存在实际请求调用点；
 - 「已封装未调用」= 前端 API 层已定义方法，但当前无组件调用点；
@@ -290,6 +292,46 @@ ResolveStrategy = Literal['ours', 'theirs', 'content']   # types.ts L82
 ```
 
 ---
+
+### 模块 P：当前工程 Git 管理（21 个已接入，2026-12-04）
+
+页面入口：[GitProjectPage.tsx](file:///coding/linkmind/frontend/src/pages/GitProjectPage.tsx)（脑图页顶栏「Git 管理」→ `/git?mapId=...`）；
+前端封装：[projectApi.ts](file:///coding/linkmind/frontend/src/features/git/projectApi.ts)；
+后端路由：[router.py](file:///coding/linkmind/backend/app/api/v1/git/router.py) 的 `/git/project/*`，业务编排：[project_service.py](file:///coding/linkmind/backend/app/api/v1/git/project_service.py)，底层 Git 命令复用 [service.py](file:///coding/linkmind/backend/app/api/v1/git/service.py)。
+
+配置：`GIT_PROJECT_ROOT` 指向当前工程目录（Docker 默认挂载到 `/app/demo`）；`GIT_PROJECT_PARENT_ROOT` 可选，缺省为工程目录的上一级。所有写操作串行执行，成功后返回最新快照。
+
+| 编号 | 接口名称 | 方法 | 路径 | 请求 data | 响应 data |
+| --- | --- | --- | --- | --- | --- |
+| P-1 | 工程 Git 识别 | GET | `/git/project/detect` | - | `GitProjectDetect`（当前/父级是否仓库、仓库根、模式） |
+| P-2 | 工作台快照 | GET | `/git/project/status` | - | `GitProjectStatus`（分支、ahead/behind、变更、冲突、分支、历史、差异统计、graph） |
+| P-3 | 一键初始化 | POST | `/git/project/init` | `{default_branch, remote_url?, create_gitignore, initial_commit}` | `GitProjectAction` |
+| P-4 | 查看远程地址 | GET | `/git/project/remote` | - | `{url: string \| null}` |
+| P-5 | 修改远程地址 | PUT | `/git/project/remote` | `{url}` | `GitProjectAction` |
+| P-6 | 测试远程连通 | POST | `/git/project/remote/test` | - | `{ok, message, heads}` |
+| P-7 | 查询分支 | GET | `/git/project/branches` | - | `{local: GitBranch[], remote: GitBranch[]}` |
+| P-8 | 新建分支 | POST | `/git/project/branches` | `{name, base?}` | `GitProjectAction` |
+| P-9 | 切换分支 | POST | `/git/project/branches/switch` | `{name}` | `GitProjectAction` |
+| P-10 | 合并分支 | POST | `/git/project/branches/merge` | `{name}` | `GitProjectAction`；冲突时返回提示并进入合并态 |
+| P-11 | 删除本地分支 | POST | `/git/project/branches/delete` | `{name}` | `GitProjectAction` |
+| P-12 | 暂存文件 | POST | `/git/project/stage` | `{paths: string[]}` | `GitProjectAction` |
+| P-13 | 取消暂存 | POST | `/git/project/unstage` | `{paths: string[]}` | `GitProjectAction` |
+| P-14 | 提交 | POST | `/git/project/commit` | `{message, paths?, all}` | `GitProjectAction` |
+| P-15 | fetch | POST | `/git/project/fetch` | - | `GitProjectAction` |
+| P-16 | 拉取 | POST | `/git/project/pull` | - | `GitProjectAction`；冲突时返回提示并进入合并态 |
+| P-17 | 推送 | POST | `/git/project/push` | - | `GitProjectAction` |
+| P-18 | 单文件行级差异 | GET | `/git/project/diff?path=&staged=` | query | `GitDiff`（hunks + 双行号 + add/del/context/conflict） |
+| P-19 | 解决冲突 | POST | `/git/project/conflicts/resolve` | `{path, strategy: ours\|theirs\|content, content?}` | `GitProjectAction` |
+| P-20 | 继续合并 | POST | `/git/project/merge/continue` | - | `GitProjectAction` |
+| P-21 | 放弃合并 | POST | `/git/project/merge/abort` | - | `GitProjectAction` |
+
+响应模型补充（Pydantic）：
+- `GitProjectAction = { message: str, status: GitProjectStatus }`：写操作后前端一次刷新工作台。
+- `GitProjectStatus.file_stats: dict[path, {additions, deletions}]`：变更列表的 `+N / -M`。
+- `GitDiff = {path, staged, additions, deletions, hunks: [{old_start, new_start, lines: [{type, old_no, new_no, content}]}]}`。
+- `GitProjectDetect = {project_path, parent_path, project_is_repo, parent_is_repo, repo_root, managed, mode: project|parent|unmanaged}`。
+
+> 说明：`/git/repos/*`（模块 A）继续服务「知识仓库登记 / 导入弹窗 / 脑图徽标」；`/git/project/*` 是新增的当前工程 Git 管理，两者互不影响。
 
 ### 模块 B：文件系统（知识库目录扫描，1 个已调用 + 1 个已封装未调用）
 
@@ -850,3 +892,4 @@ fs-doc-<base64url(路径)>   文档属性
 | v1.14 | 2026-12-02 | 数据源模式切换接入前端：①顶栏 `#bar` 与「编辑知识地图」弹窗新增切换按钮（DB真源 ⇄ 磁盘真源，二次确认）；②C-16 在未绑定 `fs_path` 的 DB 地图上自动于 `KNOWLEDGE_ROOT`（宿主 `KNOWLEDGE_HOST_PATH`）下按地图名建目录，重名追加后缀，并修正根级 `props` 写盘、`nodes` 递归（原实现误读 `children` 导致不落文件）；③C-17 先清空旧 DB 树，根目录直属 md 写根级 `props`、子目录写一级 `nodes`。新增 C-16/C-17 单测 2 例，后端 pytest 28/28 | 功能实现与单测 |
 | v1.15 | 2026-12-02 | 删除地图改为**回收站软删除**：①迁移 `0004_map_soft_delete` 给 maps/nodes/props 增加 `deleted_at`，`maps.title` 改为「仅未删除行唯一」的部分唯一索引；②C-4 按模式处理：fs 先同步到 DB 再标记无效再删磁盘，db 先删磁盘再标记无效；③新增 **C-20 `GET /maps/trash`** 与 **C-21 `DELETE /maps/{id}/purge`**（物理清理）；④首页顶栏新增「回收站」入口。新增单测 2 例，后端 pytest 30/30 | 功能实现与实测 |
 | v1.16 | 2026-12-02 | 回收站增强：新增 **C-22 `POST /maps/{id}/restore`** 取消删除——fs 地图（删除时被 sync 成 db）恢复时把 DB 树写回磁盘、mode 改回 fs；db 地图仅置 `deleted_at=NULL`；标题冲突自动加后缀。C-5 新增 `allow_deleted` 查询参数，回收站内地图可被只读打开查看（`GET /maps/{id}/tree?allow_deleted=1`）。前端回收站每行新增「打开脑图」「取消删除」按钮。新增单测 2 例，后端 pytest 32/32 | 功能实现与实测 |
+| v1.17 | 2026-12-04 | 新增当前工程 Git 管理 **P-1～P-21**（`/git/project/*`）：工程/父级识别、一键初始化、工作台快照、远程查看/修改/测试、分支增删切合、暂存/取消暂存/提交、fetch/pull/push、单文件行级 diff、冲突解决与合并继续/放弃。Git 入口从首页移至脑图页；`/git` 为新工程页，`/git/repos` 保留旧知识仓库。后端新增 `GIT_PROJECT_ROOT` / `GIT_PROJECT_PARENT_ROOT` 配置与工程目录 volume。新增单测 6 例 | 功能实现与实测 |

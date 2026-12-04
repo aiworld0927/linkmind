@@ -27,11 +27,11 @@ bash deploy/up.sh
 
 # 或直接调用 compose（注意：宿主环境若 export 了 POSTGRES_USER/nacos、
 # FRONTEND_PORT=80 等，会覆盖 .env 的值，务必先 unset 或用上面的脚本）
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d --build
+docker compose -f deploy/docker-compose.yml up -d --build
 
 # 3. 查看状态与日志
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml ps
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml logs -f linkmind-backend
+docker compose -f deploy/docker-compose.yml ps
+docker compose -f deploy/docker-compose.yml logs -f linkmind-backend
 
 # 4. 停止（保留数据卷）
 bash deploy/down.sh          # 等同于 docker compose down
@@ -54,13 +54,13 @@ bash deploy/down.sh          # 等同于 docker compose down
 | 前端健康检查 | http://localhost:8080/healthz |
 | PostgreSQL | localhost:5432（默认 `linkmind/linkmind`，库 `linkmind`） |
 
-停止服务：`bash deploy/down.sh`（或 `docker compose --env-file deploy/.env -f deploy/docker-compose.yml down`）。数据保存在 `pg-data` 等命名卷中；仅当确认要清空数据时才使用 `down -v`。
+停止服务：`bash deploy/down.sh`（或 `docker compose -f deploy/docker-compose.yml down`）。数据保存在 `pg-data` 等命名卷中；仅当确认要清空数据时才使用 `down -v`。
 
 ### 方式二：本地开发
 
 ```bash
 # 1. 只启动 PostgreSQL（Neo4j 可选）
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d postgres
+docker compose -f deploy/docker-compose.yml up -d postgres
 
 # 2. 后端：安装依赖、迁移、启动（8000）
 cd backend
@@ -154,7 +154,7 @@ linkmind/
 
 ## 环境变量
 
-生产/容器环境以 `deploy/.env.example` 为准，复制为 `deploy/.env` 后通过 `--env-file` 注入。容器内的后端**不读取** `backend/.env`，必须由 Compose 注入。
+生产/容器环境以 `deploy/.env.example` 为准，复制为 `deploy/.env` 后由 Compose 自动读取。容器内的后端**不读取** `backend/.env`，必须由 Compose 注入。
 
 | 变量 | 默认值 | 说明 |
 |------|--------|------|
@@ -193,7 +193,7 @@ cd backend
 .venv/bin/python -m alembic current
 
 # Compose 环境
-docker compose --env-file deploy/.env -f deploy/docker-compose.yml \
+docker compose -f deploy/docker-compose.yml \
   exec linkmind-backend python -m alembic upgrade head
 ```
 
