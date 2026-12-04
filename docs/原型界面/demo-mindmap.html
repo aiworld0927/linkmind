@@ -167,10 +167,10 @@ button.mini.wide:disabled{color:#8a94a6}
     <button class="mini" onclick="zoom(1.2)">放大</button>
     <button class="mini" onclick="zoom(0.83)">缩小</button>
     <button class="mini" onclick="openProps()">节点属性</button>
+    <button class="mini" onclick="openGitPage()">Git 管理</button>
   </div>
   <div id="homeTools" style="display:flex;align-items:center;gap:10px">
     <button class="mini" onclick="openPicker()">导入知识地图</button>
-    <button class="mini" onclick="window.open('demo-git.html','_blank')">Git 管理</button>
     <button class="mini" onclick="doExport()">导出</button>
     <button class="mini" onclick="toggleLog()">操作记录</button>
   </div>
@@ -417,6 +417,13 @@ function goHome(){
   document.getElementById('mapTools').style.display = 'none';
   document.getElementById('hint').textContent = '点击区块进入对应脑图';
   renderHome();
+}
+
+/* Git 管理入口：只在脑图页展示，携带当前脑图名称方便回溯 */
+function openGitPage(){
+  const name = cur >= 0 && MAPS[cur] ? MAPS[cur].title : '';
+  const url = 'demo-git.html' + (name ? '?map=' + encodeURIComponent(name) : '');
+  window.open(url, '_blank');
 }
 
 /* ---------- 操作记录 / 导入导出 ---------- */
@@ -1431,6 +1438,13 @@ document.addEventListener('DOMContentLoaded', () => {
   renderHome();
   renderLog();
   bindStage();
+
+  // 支持从 Git 管理页「返回脑图」直接进入对应脑图视图
+  const mapName = new URLSearchParams(location.search).get('map');
+  if (mapName){
+    const idx = MAPS.findIndex(m => m.title === mapName);
+    if (idx >= 0) enterMap(idx);
+  }
 
   document.getElementById('picker').addEventListener('click', e => {
     if (e.target === document.getElementById('picker')) closePicker();

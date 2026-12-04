@@ -3,15 +3,25 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Git 管理</title>
+<title>Git 管理 · LinkMind</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:"Microsoft YaHei","PingFang SC",sans-serif;background:#f5f7fa;color:#1f2d3d;min-height:100vh}
-#bar{position:sticky;top:0;z-index:10;display:flex;align-items:center;gap:10px;padding:10px 16px;background:#fff;border-bottom:1px solid #e3e8ef;flex-wrap:wrap}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+
+/* ---------- 顶栏 ---------- */
+#bar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:10px;padding:10px 16px;background:#fff;border-bottom:1px solid #e3e8ef;flex-wrap:wrap}
 #bar b{font-size:14px}
 #bar a{font-size:12.5px;color:#1d4ed8;text-decoration:none;border:1px solid #d7dee8;border-radius:6px;padding:5px 10px}
 #bar a:hover{border-color:#1d4ed8}
 #bar .demo{font-size:11.5px;color:#8a94a6}
+#fromMap{font-size:11.5px;color:#1d4ed8;background:#eff6ff;border:1px solid #bfdbfe;border-radius:5px;padding:1px 7px}
+#fromMap:empty{display:none}
+/* 顶栏当前分支：滚动时仍可见 */
+.top-branch{display:inline-flex;align-items:center;gap:6px;font-size:12px;color:#1e3a8a;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:3px 9px;white-space:nowrap}
+.top-branch .tb-dot{width:7px;height:7px;border-radius:50%;background:#1d4ed8;flex:none}
+.top-branch b{font-size:12.5px;color:#1d4ed8;font-family:ui-monospace,Menlo,Consolas,monospace}
+.top-branch .tb-ab{font-size:10.5px;color:#4a5568}
 .sp{flex:1}
 button.mini{padding:6px 12px;font-size:12px;border-radius:6px;border:1px solid #d7dee8;background:#fff;cursor:pointer;color:#4a5568;font-family:inherit}
 button.mini:hover{border-color:#1d4ed8;color:#1d4ed8}
@@ -21,26 +31,93 @@ button.mini.primary{background:#1d4ed8;border-color:#1d4ed8;color:#fff}
 button.mini.primary:hover{background:#1a45c0;color:#fff}
 button.mini.danger{background:#b91c1c;border-color:#b91c1c;color:#fff}
 button.mini.danger:hover{background:#a11616;color:#fff}
-#wrap{max-width:1180px;margin:0 auto;padding:20px 16px 60px}
+button.mini.ghost-danger{color:#b91c1c;border-color:#fecaca;background:#fff}
+button.mini.ghost-danger:hover{border-color:#b91c1c;color:#b91c1c}
+
+#wrap{max-width:1180px;margin:0 auto;padding:20px 16px 70px}
 .card{background:#fff;border:1px solid #e3e8ef;border-radius:12px;padding:16px;margin-bottom:16px;box-shadow:0 4px 16px rgba(15,23,42,.04)}
 .card h3{font-size:14px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
 .card h3 span{font-size:12px;color:#8a94a6;font-weight:400}
-.repo-hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-#repoSel{padding:7px 10px;border:1px solid #d7dee8;border-radius:6px;font-size:13px;font-family:inherit;outline:none;min-width:200px}
-#repoSel:focus{border-color:#1d4ed8}
-.repo-path{font-size:12px;color:#8a94a6;word-break:break-all}
-.repo-branch{font-size:11.5px;color:#1d4ed8;background:#eff6ff;border:1px solid #bfdbfe;border-radius:5px;padding:1px 7px}
+
+/* ---------- 工程探测 ---------- */
+.detect-grid{display:grid;grid-template-columns:1fr 280px;gap:18px}
+@media (max-width:820px){.detect-grid{grid-template-columns:1fr}}
+.detect-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px}
+.detect-row .k{color:#8a94a6;font-size:12px}
+.detect-row code{background:#f8fafc;border:1px solid #eef1f6;border-radius:5px;padding:2px 7px;font-size:12px;color:#1f2d3d}
+.scan{margin-top:12px;border-top:1px dashed #eef1f6;padding-top:12px;display:flex;flex-direction:column;gap:8px}
+.scan-item{display:flex;align-items:center;gap:8px;font-size:12.5px;color:#4a5568;flex-wrap:wrap}
+.scan-item .path{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:#8a94a6}
+.dot{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:50%;font-size:11px;font-weight:700;flex:none}
+.dot.ok{background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0}
+.dot.no{background:#f8fafc;color:#94a3b8;border:1px solid #e2e8f0}
+.detect-result{margin-top:12px;padding:10px 12px;border-radius:8px;font-size:12.5px;line-height:1.7;background:#f8fafc;border:1px solid #eef1f6;color:#4a5568}
+.detect-result.ok{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+.detect-result.warn{background:#fffbeb;border-color:#fde68a;color:#92400e}
+.detect-result.todo{background:#eff6ff;border-color:#bfdbfe;color:#1e40af}
+.detect-result b{font-weight:600}
+.demo-switch{background:#fafbfe;border:1px dashed #d7dee8;border-radius:10px;padding:12px}
+.demo-switch label{display:block;font-size:11.5px;color:#8a94a6;margin-bottom:6px}
+.demo-switch select{width:100%;padding:7px 9px;border:1px solid #d7dee8;border-radius:6px;font-size:13px;font-family:inherit;outline:none;background:#fff}
+.demo-switch select:focus{border-color:#1d4ed8}
+.demo-switch p{font-size:11.5px;color:#8a94a6;line-height:1.7;margin-top:8px}
+.detect-tip{font-size:11.5px;color:#8a94a6;line-height:1.7;margin-top:10px}
+
+/* ---------- 未初始化 ---------- */
+#initCard{border:1px dashed #b9c4d4;background:linear-gradient(180deg,#fbfdff,#fff)}
+.init-hero{display:flex;gap:16px;align-items:flex-start}
+.init-icon{width:46px;height:46px;border-radius:12px;background:#eff6ff;border:1px solid #bfdbfe;display:flex;align-items:center;justify-content:center;font-size:22px;color:#1d4ed8;flex:none}
+.init-hero h2{font-size:17px;margin-bottom:6px}
+.init-hero p{font-size:12.5px;color:#6b7280;line-height:1.8}
+.init-form{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:18px;padding-top:16px;border-top:1px dashed #eef1f6}
+@media (max-width:760px){.init-form{grid-template-columns:1fr}}
+.init-form label{display:block;font-size:12px;color:#8a94a6;margin-bottom:6px}
+.init-form input,.init-form select{width:100%;padding:8px 10px;border:1px solid #d7dee8;border-radius:6px;font-size:13px;outline:none;font-family:inherit;background:#fff}
+.init-form input:focus,.init-form select:focus{border-color:#1d4ed8}
+.init-checks{display:flex;gap:18px;flex-wrap:wrap;margin-top:14px;font-size:12.5px;color:#4a5568}
+.init-checks label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.init-act{display:flex;align-items:center;gap:12px;margin-top:18px;flex-wrap:wrap}
+.init-act .pTip{margin:0}
+
+/* ---------- 工作台概览 ---------- */
+.repo-summary{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.branch-pill{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:#1d4ed8;background:#eff6ff;border:1px solid #bfdbfe;border-radius:6px;padding:3px 9px;font-weight:600}
+.branch-pill .sw{width:7px;height:7px;border-radius:50%;background:#1d4ed8}
+.repo-root{font-size:12px;color:#8a94a6;word-break:break-all}
+.warn-banner{margin-top:12px;padding:9px 12px;border-radius:8px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;font-size:12.5px;line-height:1.7}
 .summary{display:flex;gap:22px;flex-wrap:wrap;margin-top:14px;font-size:12.5px;color:#4a5568}
 .summary b{font-size:17px;color:#1f2d3d;margin-right:4px}
 .summary .bad{color:#b91c1c}
 .summary .good{color:#15803d}
-.file-tools{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-#commitMsg{flex:1;min-width:220px;padding:7px 10px;border:1px solid #d7dee8;border-radius:6px;font-size:13px;font-family:inherit;outline:none}
+.summary .muted{color:#8a94a6}
+
+/* ---------- Tab ---------- */
+#tabs{display:flex;gap:4px;flex-wrap:wrap;background:#fff;border:1px solid #e3e8ef;border-radius:12px;padding:6px;margin-bottom:16px;box-shadow:0 4px 16px rgba(15,23,42,.04)}
+#tabs button{position:relative;padding:8px 14px;font-size:13px;border:0;background:transparent;color:#4a5568;cursor:pointer;border-radius:8px;font-family:inherit}
+#tabs button:hover{background:#f5f8ff;color:#1d4ed8}
+#tabs button.on{background:#eff6ff;color:#1d4ed8;font-weight:600}
+.tab-num{display:inline-block;min-width:17px;height:17px;line-height:17px;padding:0 5px;margin-left:5px;border-radius:9px;background:#e2e8f0;color:#475569;font-size:10.5px;font-weight:600}
+#tabs button.on .tab-num{background:#1d4ed8;color:#fff}
+.tab-num.red{background:#fee2e2;color:#b91c1c}
+
+.panel{display:none}
+.panel.on{display:block}
+.panel-hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.panel-hd h3{margin:0}
+.panel-hd .sp{flex:1}
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.toolbar .grow{flex:1;min-width:200px}
+#commitMsg{width:100%;padding:8px 10px;border:1px solid #d7dee8;border-radius:6px;font-size:13px;font-family:inherit;outline:none}
 #commitMsg:focus{border-color:#1d4ed8}
+
+/* ---------- 文件表 ---------- */
 table.files{width:100%;border-collapse:collapse;font-size:12.5px}
-table.files th{text-align:left;font-weight:600;color:#8a94a6;font-size:11.5px;padding:6px 8px;border-bottom:1px solid #eef1f6}
-table.files td{padding:7px 8px;border-bottom:1px dashed #eef1f6;word-break:break-all}
+table.files th{text-align:left;font-weight:600;color:#8a94a6;font-size:11.5px;padding:6px 8px;border-bottom:1px solid #eef1f6;white-space:nowrap}
+table.files td{padding:7px 8px;border-bottom:1px dashed #eef1f6;word-break:break-all;vertical-align:middle}
 table.files tr:hover td{background:#fafbfe}
+table.files .acts{white-space:nowrap;text-align:right}
+table.files .acts button{padding:2px 8px;font-size:11px;border-radius:5px;border:1px solid #d7dee8;background:#fff;color:#4a5568;cursor:pointer;font-family:inherit}
+table.files .acts button:hover{border-color:#1d4ed8;color:#1d4ed8}
 .git-badge{display:inline-block;font-size:10.5px;line-height:1.5;padding:0 5px;border-radius:4px;border:1px solid transparent;font-weight:600;white-space:nowrap}
 .g-modified{color:#b45309;background:#fffbeb;border-color:#fde68a}
 .g-added{color:#15803d;background:#f0fdf4;border-color:#bbf7d0}
@@ -48,20 +125,80 @@ table.files tr:hover td{background:#fafbfe}
 .g-untracked{color:#6b7280;background:#f8fafc;border-color:#e2e8f0}
 .g-conflict{color:#9d174d;background:#fdf2f8;border-color:#fbcfe8}
 .g-renamed,.g-copied{color:#1d4ed8;background:#eff6ff;border-color:#bfdbfe}
-.g-changed{color:#4a5568;background:#f1f5f9;border-color:#e2e8f0}
-.staged{font-size:11px;color:#15803d}
-.unstaged{font-size:11px;color:#b45309}
-.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
-@media (max-width:860px){.cols{grid-template-columns:1fr}}
-.list{font-size:12.5px;color:#4a5568;max-height:320px;overflow:auto}
-.list .row{padding:7px 0;border-bottom:1px dashed #eef1f6;line-height:1.6}
-.list .row .t{color:#8a94a6;font-size:11.5px;font-variant-numeric:tabular-nums}
-.list .row .ok{color:#15803d}
-.list .row .fail{color:#b91c1c}
-.empty{font-size:12.5px;color:#8a94a6;text-align:center;padding:26px 0;line-height:1.8}
-.empty-state{background:#fff;border:1px dashed #b9c4d4;border-radius:12px;padding:60px 20px;text-align:center;color:#8a94a6;font-size:13px}
-.conflict{border:1px solid #fbcfe8;border-radius:10px;padding:12px;margin-bottom:12px;background:#fffafc}
-.cf-hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.staged{font-size:11px;color:#15803d;white-space:nowrap}
+.unstaged{font-size:11px;color:#b45309;white-space:nowrap}
+.conflict-txt{font-size:11px;color:#9d174d;white-space:nowrap}
+.commit-bar{display:flex;gap:10px;align-items:flex-start;margin-top:14px;padding-top:14px;border-top:1px solid #eef1f6}
+.commit-bar .grow{flex:1}
+.commit-bar .pTip{margin:6px 0 0}
+
+/* ---------- 文件行级差异 ---------- */
+.file-link{color:#1d4ed8;cursor:pointer;text-decoration:none;border-bottom:1px dashed #bfdbfe}
+.file-link:hover{color:#1a45c0;border-bottom-color:#1d4ed8}
+.diff-sum{font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.diff-sum .add{color:#15803d}
+.diff-sum .del{color:#b91c1c}
+.diff-sum .none{color:#94a3b8}
+#diffDlg{position:fixed;inset:0;background:rgba(15,23,42,.42);display:none;align-items:center;justify-content:center;z-index:80;padding:22px}
+#diffDlg.on{display:flex}
+.diff-modal{width:min(1060px,97vw);max-height:90vh;background:#fff;border-radius:12px;box-shadow:0 18px 48px rgba(15,23,42,.28);display:flex;flex-direction:column;overflow:hidden}
+.diff-hd{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid #eef1f6;flex-wrap:wrap;background:#fff}
+.diff-hd .path{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;font-weight:600;color:#1f2d3d;word-break:break-all}
+.diff-stats{display:flex;gap:8px;font-size:11.5px}
+.diff-stats .add{color:#15803d;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:4px;padding:0 6px}
+.diff-stats .del{color:#b91c1c;background:#fef2f2;border:1px solid #fecaca;border-radius:4px;padding:0 6px}
+.diff-stats .same{color:#4a5568;background:#f1f5f9;border:1px solid #e2e8f0;border-radius:4px;padding:0 6px}
+.diff-body{overflow:auto;background:#fbfcfe;flex:1;min-height:180px}
+.diff-table{width:100%;border-collapse:collapse;font:12px/1.7 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.diff-table td{padding:0 8px;vertical-align:top;border:0}
+.diff-table .ln{width:44px;text-align:right;color:#94a3b8;user-select:none;padding-right:10px;border-right:1px solid #eef1f6;background:#f8fafc;font-variant-numeric:tabular-nums}
+.diff-table .sign{width:18px;text-align:center;color:#94a3b8;user-select:none}
+.diff-table .code{white-space:pre-wrap;word-break:break-all;padding-left:8px;color:#1f2d3d}
+.diff-table tr.ctx td{background:#fff}
+.diff-table tr.add td{background:#e9f9ee}
+.diff-table tr.add .sign{color:#15803d;font-weight:700}
+.diff-table tr.add .ln{background:#f0fdf4}
+.diff-table tr.del td{background:#fdecef}
+.diff-table tr.del .sign{color:#b91c1c;font-weight:700}
+.diff-table tr.del .ln{background:#fef2f2}
+.diff-table tr.hunk td{background:#eff6ff;color:#1d4ed8;font-size:11.5px;padding:5px 10px;border-top:1px solid #dbeafe;border-bottom:1px solid #dbeafe}
+.diff-table tr.conflict td{background:#fff7ed}
+.diff-table tr.conflict .sign{color:#b45309;font-weight:700}
+.diff-ft{display:flex;align-items:center;gap:10px;padding:10px 16px;border-top:1px solid #eef1f6;background:#fbfcfe;font-size:11.5px;color:#8a94a6;flex-wrap:wrap}
+.diff-ft .sp{flex:1}
+
+/* ---------- 分支 / 远程 ---------- */
+.branch-tip{font-size:11.5px;color:#8a94a6;line-height:1.7;margin-bottom:10px}
+table.branches{width:100%;border-collapse:collapse;font-size:12.5px}
+table.branches th{text-align:left;font-weight:600;color:#8a94a6;font-size:11.5px;padding:6px 8px;border-bottom:1px solid #eef1f6;white-space:nowrap}
+table.branches td{padding:8px;border-bottom:1px dashed #eef1f6;vertical-align:middle}
+table.branches tr:hover td{background:#fafbfe}
+table.branches tr.current td{background:#f5f8ff}
+table.branches .mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12px;color:#1f2d3d}
+table.branches .acts{text-align:right;white-space:nowrap}
+table.branches .acts button{padding:2px 8px;font-size:11px;border-radius:5px;border:1px solid #d7dee8;background:#fff;color:#4a5568;cursor:pointer;font-family:inherit;margin-left:4px}
+table.branches .acts button:hover{border-color:#1d4ed8;color:#1d4ed8}
+table.branches .acts button.danger:hover{border-color:#b91c1c;color:#b91c1c}
+.role{display:inline-block;font-size:10.5px;line-height:1.6;padding:0 6px;border-radius:4px;border:1px solid transparent;font-weight:600;white-space:nowrap}
+.role.main{color:#1d4ed8;background:#eff6ff;border-color:#bfdbfe}
+.role.develop{color:#0f766e;background:#f0fdfa;border-color:#99f6e4}
+.role.feature{color:#b45309;background:#fffbeb;border-color:#fde68a}
+.role.release{color:#6d28d9;background:#f5f3ff;border-color:#ddd6fe}
+.role.hotfix{color:#b91c1c;background:#fef2f2;border-color:#fecaca}
+.role.remote{color:#475569;background:#f1f5f9;border-color:#e2e8f0}
+.remote-box{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:end}
+@media (max-width:760px){.remote-box{grid-template-columns:1fr}}
+.remote-box label{display:block;font-size:12px;color:#8a94a6;margin-bottom:6px}
+.remote-box input{width:100%;padding:8px 10px;border:1px solid #d7dee8;border-radius:6px;font-size:13px;outline:none;font-family:ui-monospace,Menlo,Consolas,monospace}
+.remote-box input:focus{border-color:#1d4ed8}
+.remote-meta{display:flex;gap:16px;flex-wrap:wrap;margin-top:12px;font-size:12px;color:#4a5568}
+.remote-meta b{color:#1f2d3d}
+
+/* ---------- 冲突 ---------- */
+.merge-banner{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border-radius:8px;background:#fdf2f8;border:1px solid #fbcfe8;color:#9d174d;font-size:12.5px;margin-bottom:12px}
+.merge-banner b{font-weight:600}
+.conflict{border:1px solid #fbcfe8;border-radius:10px;padding:12px;background:#fffafc}
+.cf-hd{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
 .cf-hd b{font-size:13px;color:#9d174d;word-break:break-all}
 .cf-cols{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 @media (max-width:860px){.cf-cols{grid-template-columns:1fr}}
@@ -69,219 +206,530 @@ table.files tr:hover td{background:#fafbfe}
 .conflict textarea{width:100%;border:1px solid #e3e8ef;border-radius:6px;padding:8px;font:12px/1.6 ui-monospace,Menlo,Consolas,monospace;resize:vertical;outline:none;background:#fbfcfe}
 .conflict textarea[readonly]{background:#f8fafc;color:#4a5568}
 .conflict textarea:focus{border-color:#1d4ed8;background:#fff}
-.cf-edit{min-height:110px;margin-top:10px}
+.cf-edit{min-height:120px;margin-top:10px}
 .cf-act{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
-.merge-actions{display:flex;justify-content:flex-end;gap:8px}
+.merge-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;padding-top:14px;border-top:1px solid #eef1f6}
+.empty{font-size:12.5px;color:#8a94a6;text-align:center;padding:28px 0;line-height:1.9}
+.empty-state{padding:34px 16px;text-align:center;color:#8a94a6;font-size:12.5px;line-height:1.9}
+
+/* ---------- GitFlow 图 ---------- */
+.flow-wrap{border:1px solid #eef1f6;border-radius:10px;background:#fbfcfe;padding:8px 6px;overflow:auto}
+.flow-svg{width:100%;min-width:760px;height:auto;display:block}
+.flow-svg .lane{stroke:#e8edf5;stroke-width:1;stroke-dasharray:4 5}
+.flow-svg .lane-label{font-size:11px;fill:#8a94a6;font-family:ui-monospace,Menlo,Consolas,monospace}
+.flow-svg .edge{fill:none;stroke-width:1.4;stroke-opacity:.55}
+.flow-svg .c-label{font-size:10.5px;fill:#4a5568}
+.flow-svg .node{stroke:#fff;stroke-width:1.5}
+.flow-svg .c-main{fill:#1d4ed8;stroke:#fff}
+.flow-svg .c-develop{fill:#0f766e}
+.flow-svg .c-feature{fill:#b45309}
+.flow-svg .c-release{fill:#7c3aed}
+.flow-svg .c-hotfix{fill:#b91c1c}
+.flow-svg .e-main{stroke:#1d4ed8}
+.flow-svg .e-develop{stroke:#0f766e}
+.flow-svg .e-feature{stroke:#b45309}
+.flow-svg .e-release{stroke:#7c3aed}
+.flow-svg .e-hotfix{stroke:#b91c1c}
+.flow-legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:11.5px;color:#4a5568}
+.flow-legend span{display:inline-flex;align-items:center;gap:6px}
+.flow-legend .sw{display:inline-block;width:9px;height:9px;border-radius:50%}
+.flow-note{font-size:11.5px;color:#8a94a6;line-height:1.7;margin-top:10px}
+
+/* ---------- 提交历史 ---------- */
+.hist{font-size:12.5px;color:#4a5568}
+.hist .row{padding:9px 0;border-bottom:1px dashed #eef1f6;line-height:1.7}
+.hist .row:last-child{border-bottom:0}
+.hist .t{color:#8a94a6;font-size:11.5px;font-variant-numeric:tabular-nums}
+.hist .hash{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px;color:#1d4ed8;background:#eff6ff;border-radius:4px;padding:0 4px}
+
+/* ---------- 弹窗 / 提示 ---------- */
 #toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(20px);background:#1f2d3d;color:#fff;font-size:12.5px;border-radius:8px;padding:9px 16px;opacity:0;pointer-events:none;transition:all .2s ease;z-index:90;max-width:80vw}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 #toast.err{background:#b91c1c}
-#repoDlg{position:fixed;inset:0;background:rgba(15,23,42,.32);display:none;align-items:center;justify-content:center;z-index:64;padding:20px}
-#repoDlg.on{display:flex}
-.modal{width:520px;max-width:96vw;background:#fff;border-radius:12px;box-shadow:0 18px 48px rgba(15,23,42,.22);overflow:hidden}
+#dlg{position:fixed;inset:0;background:rgba(15,23,42,.32);display:none;align-items:center;justify-content:center;z-index:64;padding:20px}
+#dlg.on{display:flex}
+.modal{width:440px;max-width:96vw;background:#fff;border-radius:12px;box-shadow:0 18px 48px rgba(15,23,42,.22);overflow:hidden}
 .modal-hd{display:flex;align-items:center;justify-content:space-between;padding:14px 16px;border-bottom:1px solid #eef1f6;font-size:14px;font-weight:600}
 .modal-bd{padding:16px;max-height:66vh;overflow:auto}
 .modal-bd label{display:block;font-size:12px;color:#8a94a6;margin:10px 0 6px}
 .modal-bd label:first-child{margin-top:0}
-.modal-bd input{width:100%;padding:8px 10px;border:1px solid #d7dee8;border-radius:6px;font-size:13px;outline:none;font-family:inherit}
-.modal-bd input:focus{border-color:#1d4ed8}
+.modal-bd input,.modal-bd select{width:100%;padding:8px 10px;border:1px solid #d7dee8;border-radius:6px;font-size:13px;outline:none;font-family:inherit;background:#fff}
+.modal-bd input:focus,.modal-bd select:focus{border-color:#1d4ed8}
 .modal-err{color:#b91c1c;font-size:12px;padding:0 16px;min-height:16px}
 .modal-ft{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid #eef1f6;background:#fbfcfe}
-.cand{border:1px solid #e3e8ef;border-radius:8px;padding:8px 10px;margin-top:6px;cursor:pointer;font-size:12.5px;line-height:1.6}
-.cand:hover{border-color:#1d4ed8;background:#f7f9ff}
-.cand b{display:block;font-size:13px;color:#1f2d3d}
-.cand span{color:#8a94a6;font-size:11.5px;word-break:break-all}
-.pTip{font-size:11.5px;color:#8a94a6;margin-top:10px;line-height:1.7}
+.pTip{font-size:11.5px;color:#8a94a6;margin-top:8px;line-height:1.7}
 </style>
 </head>
 <body>
+
 <div id="bar">
-  <a href="demo-mindmap.html">← 返回首页</a>
+  <a id="backMap" href="demo-mindmap.html">← 返回脑图</a>
+  <a href="demo-mindmap.html">返回首页</a>
   <b>Git 管理</b>
-  <span class="demo">前端演示数据，不会真正执行 Git 操作</span>
+  <span id="topBranch" class="top-branch"></span>
+  <span id="fromMap"></span>
+  <span class="demo">静态原型 · 演示数据，不会执行真实 Git 操作</span>
   <span class="sp"></span>
-  <button class="mini" onclick="openRepoDlg()">添加仓库</button>
-  <button class="mini danger" id="removeBtn" onclick="removeRepo()">移除仓库</button>
+  <button class="mini" onclick="detectAgain()">重新检测</button>
+  <button class="mini" onclick="resetDemo()">重置演示</button>
 </div>
+
 <div id="wrap">
-  <div id="empty" class="empty-state" style="display:none">
-    还没有知识仓库<br>
-    点击右上角「添加仓库」登记一个演示仓库（独立知识仓库，与产品工程仓库无关）
-  </div>
-  <div id="main" style="display:none">
+
+  <!-- 一、工程 Git 识别：当前工程目录 + 父级目录 -->
+  <section class="card" id="detectCard">
+    <h3>工程 Git 识别 <span>优先检测当前工程目录，未命中时检查上一级父目录</span></h3>
+    <div class="detect-grid">
+      <div>
+        <div class="detect-row">
+          <span class="k">当前工程</span>
+          <code>/coding/linkmind</code>
+          <span class="git-badge g-added">已识别</span>
+        </div>
+        <div class="scan" id="scanList"></div>
+        <div id="detectResult"></div>
+        <div class="detect-tip">
+          检测逻辑（正式实现）：从当前工程目录向上查找 <code>.git</code>，命中即视为已被 Git 管理；同时展示检测层级与仓库根目录，避免误操作父级仓库。
+        </div>
+      </div>
+      <div class="demo-switch">
+        <label>演示状态切换</label>
+        <select id="modeSel" onchange="setMode(this.value)">
+          <option value="managed">已管理 · 当前工程</option>
+          <option value="parent">已管理 · 父级目录</option>
+          <option value="unmanaged">未初始化</option>
+        </select>
+        <p>切换可查看三种识别结果：当前工程是仓库、仅父级目录是仓库、以及完全未纳入 Git 管理。</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 二、未初始化：一键初始化 -->
+  <section class="card" id="initCard" style="display:none">
+    <div class="init-hero">
+      <div class="init-icon">＋</div>
+      <div>
+        <h2>当前工程还没有纳入 Git 管理</h2>
+        <p>
+          未检测到 <code>.git</code> 目录。可以直接在本工程目录执行一键初始化，生成仓库、首条提交，并按需绑定远程地址。<br>
+          初始化完成后即可使用分支管理、拉取、暂存、提交、推送与冲突解决等能力。
+        </p>
+      </div>
+    </div>
+    <div class="init-form">
+      <div>
+        <label>初始分支</label>
+        <select id="initBranch">
+          <option value="main">main</option>
+          <option value="develop">develop</option>
+        </select>
+      </div>
+      <div>
+        <label>远程地址（可选）</label>
+        <input id="initRemote" placeholder="git@github.com:team/linkmind.git">
+      </div>
+    </div>
+    <div class="init-checks">
+      <label><input type="checkbox" id="initIgnore" checked> 生成 .gitignore（node_modules、dist、.env 等）</label>
+      <label><input type="checkbox" id="initCommit" checked> 创建首次提交（Initial commit）</label>
+    </div>
+    <div class="init-act">
+      <button class="mini primary" onclick="initRepo()">一键初始化</button>
+      <span class="pTip">原型演示：点击后将切换到「已管理」状态，不会执行真实命令。</span>
+    </div>
+  </section>
+
+  <!-- 三、已初始化：Git 工作台 -->
+  <div id="workbench" style="display:none">
+
     <section class="card">
-      <div class="repo-hd">
-        <select id="repoSel" onchange="selectRepo(this.value)"></select>
-        <span class="repo-path" id="repoPath"></span>
-        <span class="repo-branch" id="repoBranch"></span>
+      <div class="repo-summary">
+        <span class="branch-pill"><span class="sw"></span><span id="curBranch">main</span></span>
+        <span class="repo-root" id="repoRoot"></span>
         <span class="sp"></span>
-        <button class="mini" onclick="refreshAll()">刷新</button>
+        <button class="mini" onclick="doFetch()">fetch</button>
         <button class="mini" onclick="doPull()">拉取</button>
         <button class="mini primary" onclick="doPush()">推送</button>
       </div>
+      <div id="modeWarn"></div>
       <div class="summary" id="summary"></div>
     </section>
 
-    <section class="card" id="conflictCard" style="display:none">
-      <h3>冲突解决 <span id="conflictCount"></span></h3>
-      <div id="conflictList"></div>
-      <div class="merge-actions">
-        <button class="mini" onclick="abortMerge()">放弃合并</button>
-        <button class="mini primary" id="continueBtn" onclick="continueMerge()">完成合并</button>
+    <nav id="tabs">
+      <button data-tab="changes" onclick="switchTab('changes')">变更<span class="tab-num" id="tabFiles">0</span></button>
+      <button data-tab="branches" onclick="switchTab('branches')">分支</button>
+      <button data-tab="remote" onclick="switchTab('remote')">远程</button>
+      <button data-tab="conflicts" onclick="switchTab('conflicts')">冲突<span class="tab-num red" id="tabConflicts">0</span></button>
+      <button data-tab="flow" onclick="switchTab('flow')">GitFlow / 历史</button>
+    </nav>
+
+    <!-- 变更 -->
+    <section class="card panel on" id="panel-changes">
+      <div class="panel-hd">
+        <h3>变更文件 <span id="chgSummary"></span></h3>
+        <span class="sp"></span>
+        <div class="toolbar" style="margin:0">
+          <button class="mini" onclick="checkAll(true)">全选</button>
+          <button class="mini" onclick="checkAll(false)">取消选择</button>
+          <button class="mini" onclick="stageSelected()">暂存选中</button>
+          <button class="mini" onclick="unstageSelected()">取消暂存</button>
+        </div>
+      </div>
+      <div class="branch-tip">点击文件名可查看该文件的行级差异：绿色为新增、红色为删除、黄色为冲突标记。</div>
+      <table class="files">
+        <thead>
+          <tr><th style="width:28px"></th><th>文件</th><th style="width:96px">状态</th><th style="width:84px">改动</th><th style="width:86px">暂存</th><th style="width:92px"></th></tr>
+        </thead>
+        <tbody id="chgRows"></tbody>
+      </table>
+      <div class="commit-bar">
+        <div class="grow">
+          <input id="commitMsg" placeholder="提交信息，例如：补充 Git 管理原型与识别逻辑">
+          <div class="pTip">仅提交已暂存文件；冲突文件需先在「冲突」页标记解决。</div>
+        </div>
+        <button class="mini primary" onclick="doCommit()">提交暂存</button>
       </div>
     </section>
 
-    <section class="card">
-      <h3>变更文件 <span id="fileCount"></span></h3>
-      <div class="file-tools">
-        <button class="mini" onclick="checkAll(true)">全选</button>
-        <button class="mini" onclick="checkAll(false)">取消</button>
-        <input id="commitMsg" placeholder="提交信息，例如：补充模型评估文档">
-        <button class="mini primary" onclick="doCommit(false)">提交选中</button>
-        <button class="mini" onclick="doCommit(true)">提交全部</button>
+    <!-- 分支 -->
+    <section class="card panel" id="panel-branches">
+      <div class="panel-hd">
+        <h3>分支管理</h3>
+        <span class="sp"></span>
+        <button class="mini" onclick="openCreateBranch()">新建分支</button>
+        <button class="mini" onclick="openGitflowHelp()">GitFlow 说明</button>
       </div>
-      <table class="files">
-        <thead><tr><th style="width:28px"></th><th>文件</th><th style="width:90px">状态</th><th style="width:70px">暂存</th></tr></thead>
-        <tbody id="fileRows"></tbody>
+      <div class="branch-tip">当前分支已高亮。切换、合并、删除均为演示操作；合并前请确保工作区无未解决冲突。</div>
+      <table class="branches">
+        <thead><tr><th>本地分支</th><th style="width:80px">类型</th><th style="width:150px">上游</th><th>最近提交</th><th style="width:190px"></th></tr></thead>
+        <tbody id="brLocal"></tbody>
+      </table>
+      <h3 style="margin-top:20px">远程分支</h3>
+      <table class="branches">
+        <thead><tr><th>远程分支</th><th style="width:110px">来源</th><th>最近提交</th><th style="width:120px"></th></tr></thead>
+        <tbody id="brRemote"></tbody>
       </table>
     </section>
 
-    <div class="cols">
-      <section class="card">
-        <h3>提交历史</h3>
-        <div id="logList" class="list"></div>
-      </section>
-      <section class="card">
-        <h3>Git 动作记录</h3>
-        <div id="actionList" class="list"></div>
-      </section>
+    <!-- 远程 -->
+    <section class="card panel" id="panel-remote">
+      <div class="panel-hd"><h3>远程仓库</h3></div>
+      <div class="branch-tip">可查看并修改远程地址。保存后建议执行一次 <code>fetch</code> 验证连通性。</div>
+      <div class="remote-box">
+        <div>
+          <label>origin 地址</label>
+          <input id="remoteInput" placeholder="git@github.com:team/linkmind.git">
+        </div>
+        <button class="mini" onclick="testRemote()">测试连接</button>
+        <button class="mini primary" onclick="saveRemote()">保存地址</button>
+      </div>
+      <div class="remote-meta" id="remoteMeta"></div>
+      <h3 style="margin-top:20px">上游追踪</h3>
+      <table class="branches">
+        <thead><tr><th>本地分支</th><th>上游分支</th><th style="width:110px">状态</th></tr></thead>
+        <tbody id="remoteTracks"></tbody>
+      </table>
+      <div class="pTip">正式实现：<code>git remote -v</code> 读取地址，<code>git remote set-url origin &lt;url&gt;</code> 修改地址；凭据由后端安全保存，不回显私钥。</div>
+    </section>
+
+    <!-- 冲突 -->
+    <section class="card panel" id="panel-conflicts">
+      <div class="panel-hd"><h3>冲突解决 <span id="cfSummary"></span></h3></div>
+      <div id="conflictBody"></div>
+    </section>
+
+    <!-- GitFlow / 历史 -->
+    <section class="card panel" id="panel-flow">
+      <div class="panel-hd"><h3>GitFlow 分支视图 <span>main / develop / feature / release / hotfix</span></h3></div>
+      <div class="flow-wrap">
+        <svg class="flow-svg" viewBox="0 0 920 300" role="img" aria-label="GitFlow 分支示意图">
+          <!-- 泳道参考线 -->
+          <line class="lane" x1="86" y1="40" x2="890" y2="40"></line>
+          <line class="lane" x1="86" y1="95" x2="890" y2="95"></line>
+          <line class="lane" x1="86" y1="150" x2="600" y2="150"></line>
+          <line class="lane" x1="86" y1="205" x2="820" y2="205"></line>
+          <line class="lane" x1="86" y1="260" x2="890" y2="260"></line>
+          <text class="lane-label" x="12" y="44">main</text>
+          <text class="lane-label" x="12" y="99">develop</text>
+          <text class="lane-label" x="12" y="154">feature</text>
+          <text class="lane-label" x="12" y="209">release</text>
+          <text class="lane-label" x="12" y="264">hotfix</text>
+
+          <!-- 分支派生与合并连线 -->
+          <path class="edge e-develop" d="M120 40 C150 40,170 95,200 95"></path>
+          <path class="edge e-feature" d="M330 95 C345 95,350 150,372 150"></path>
+          <path class="edge e-feature" d="M540 150 L540 95"></path>
+          <path class="edge e-release" d="M540 95 C570 95,575 205,600 205"></path>
+          <path class="edge e-release" d="M780 205 C780 160,780 120,780 95"></path>
+          <path class="edge e-release" d="M780 205 C780 160,780 120,780 40"></path>
+          <path class="edge e-hotfix" d="M780 40 C800 40,805 260,828 260"></path>
+          <path class="edge e-hotfix" d="M870 260 L870 40"></path>
+          <path class="edge e-hotfix" d="M870 260 L870 95"></path>
+
+          <!-- main -->
+          <circle class="node c-main" cx="120" cy="40" r="5.5"></circle>
+          <text class="c-label" x="120" y="24" text-anchor="middle">初始化</text>
+          <circle class="node c-main" cx="780" cy="40" r="5.5"></circle>
+          <text class="c-label" x="780" y="24" text-anchor="middle">发布 1.1</text>
+          <circle class="node c-main" cx="870" cy="40" r="5.5"></circle>
+          <text class="c-label" x="884" y="24" text-anchor="end">热修复 1.0.1</text>
+
+          <!-- develop -->
+          <circle class="node c-develop" cx="200" cy="95" r="5.5"></circle>
+          <text class="c-label" x="200" y="79" text-anchor="middle">搭建主干</text>
+          <circle class="node c-develop" cx="330" cy="95" r="5.5"></circle>
+          <text class="c-label" x="330" y="79" text-anchor="middle">日常开发</text>
+          <circle class="node c-develop" cx="540" cy="95" r="5.5"></circle>
+          <text class="c-label" x="540" y="79" text-anchor="middle">合并 feature</text>
+          <circle class="node c-develop" cx="780" cy="95" r="5.5"></circle>
+          <text class="c-label" x="780" y="79" text-anchor="middle">合并 release</text>
+          <circle class="node c-develop" cx="870" cy="95" r="5.5"></circle>
+          <text class="c-label" x="884" y="79" text-anchor="end">同步 hotfix</text>
+
+          <!-- feature -->
+          <circle class="node c-feature" cx="372" cy="150" r="5.5"></circle>
+          <circle class="node c-feature" cx="456" cy="150" r="5.5"></circle>
+          <circle class="node c-feature" cx="540" cy="150" r="5.5"></circle>
+          <text class="c-label" x="456" y="134" text-anchor="middle">feature/git-management</text>
+          <text class="c-label" x="456" y="172" text-anchor="middle">原型 → 接口 → 完成</text>
+
+          <!-- release -->
+          <circle class="node c-release" cx="600" cy="205" r="5.5"></circle>
+          <circle class="node c-release" cx="690" cy="205" r="5.5"></circle>
+          <circle class="node c-release" cx="780" cy="205" r="5.5"></circle>
+          <text class="c-label" x="690" y="189" text-anchor="middle">release/1.1</text>
+          <text class="c-label" x="690" y="227" text-anchor="middle">冻结 → 回归 → 发布</text>
+
+          <!-- hotfix -->
+          <circle class="node c-hotfix" cx="828" cy="260" r="5.5"></circle>
+          <circle class="node c-hotfix" cx="870" cy="260" r="5.5"></circle>
+          <text class="c-label" x="849" y="244" text-anchor="middle">hotfix/1.0.1</text>
+        </svg>
+      </div>
+      <div class="flow-legend">
+        <span><i class="sw" style="background:#1d4ed8"></i>main 稳定分支</span>
+        <span><i class="sw" style="background:#0f766e"></i>develop 集成分支</span>
+        <span><i class="sw" style="background:#b45309"></i>feature 功能分支</span>
+        <span><i class="sw" style="background:#7c3aed"></i>release 发布分支</span>
+        <span><i class="sw" style="background:#b91c1c"></i>hotfix 热修复分支</span>
+      </div>
+      <div class="flow-note">GitFlow 约定：功能在 feature 分支开发并合入 develop；发布前从 develop 切出 release；线上问题从 main 切出 hotfix，修复后同时合回 main 与 develop。</div>
+
+      <h3 style="margin-top:20px">提交历史</h3>
+      <div class="hist" id="histList"></div>
+    </section>
+  </div>
+</div>
+
+<div id="diffDlg">
+  <div class="diff-modal">
+    <div class="diff-hd">
+      <span class="path" id="diffPath"></span>
+      <span id="diffState"></span>
+      <span class="diff-stats" id="diffStats"></span>
+      <span class="sp"></span>
+      <button class="mini" onclick="closeDiff()">关闭</button>
     </div>
+    <div class="diff-body" id="diffBody"></div>
+    <div class="diff-ft" id="diffFoot"></div>
   </div>
 </div>
 
 <div id="toast"></div>
 
-<div id="repoDlg">
+<div id="dlg">
   <div class="modal">
-    <div class="modal-hd"><b>添加知识仓库</b><button class="mini" onclick="closeRepoDlg()">关闭</button></div>
-    <div class="modal-bd">
-      <label>仓库名称</label>
-      <input id="repoNameInput" maxlength="30" placeholder="例如：示例知识库">
-      <label>起始目录（相对知识库根目录，可留空）</label>
-      <input id="repoPathInput" placeholder="示例知识库">
-      <div id="repoCandWrap" style="margin-top:10px"></div>
-      <div class="pTip">演示说明：知识仓库是独立 git 仓库，与产品工程仓库无关；此处的仓库与 Git 状态均为前端演示数据。</div>
-    </div>
-    <div class="modal-err" id="repoErr"></div>
+    <div class="modal-hd"><b id="dlgTitle">操作</b><button class="mini" onclick="closeDlg()">关闭</button></div>
+    <div class="modal-bd" id="dlgBody"></div>
+    <div class="modal-err" id="dlgErr"></div>
     <div class="modal-ft">
-      <button class="mini" onclick="closeRepoDlg()">取消</button>
-      <button class="mini primary" id="repoOk" onclick="submitRepo()">添加</button>
+      <button class="mini" onclick="closeDlg()">取消</button>
+      <button class="mini primary" id="dlgOk">确定</button>
     </div>
   </div>
 </div>
 
 <script>
-const GIT_LABEL = { modified: 'M 修改', added: 'A 新增', deleted: 'D 删除', untracked: '? 未跟踪', conflict: 'U 冲突', renamed: 'R 改名', copied: 'C 复制', changed: '变更' };
-const DEMO_GIT_KEY = 'lm-demo-git-v1';
-const DEMO_GIT_DEFAULT = {
-  repos: [
-    {
-      id: 'kb-a',
-      name: '示例知识库',
-      path: '服务端 / 示例知识库',
-      fsPath: '示例知识库',
-      branch: 'main',
-      upstream: 'origin/main',
-      ahead: 1,
-      behind: 0,
-      remote: 'origin  git@demo:kb-a.git',
-      pullConflict: true,
-      files: [
-        { path: '机器学习/基础概念.md', code: ' M', state: 'modified', staged: false },
-        { path: '机器学习/模型评估/常见问题.md', code: 'UU', state: 'conflict', staged: false, conflict: true },
-        { path: '产品研发/新想法.md', code: '??', state: 'untracked', staged: false }
-      ],
-      conflicts: [
-        {
-          path: '机器学习/模型评估/常见问题.md',
-          ours: '# 常见问题\n\n## 本地补充\n\n本节由本地成员添加。\n',
-          theirs: '# 常见问题\n\n## 远程补充\n\n本节由远程协作者添加。\n',
-          working: '# 常见问题\n\n<<<<<<< HEAD\n## 本地补充\n\n本节由本地成员添加。\n=======\n## 远程补充\n\n本节由远程协作者添加。\n>>>>>>> origin/main\n'
-        }
-      ],
-      merging: true,
-      log: [
-        { hash: '9f3c2a1', author: '本地成员', date: '2026-11-25 09:12', subject: '本地：补充常见问题' },
-        { hash: '4b7d0e8', author: '远程协作者', date: '2026-11-24 18:40', subject: '远程：补充常见问题' },
-        { hash: '1a2b3c4', author: 'LinkMind Demo', date: '2026-11-24 10:05', subject: '初始化示例知识库' }
-      ],
-      actions: [
-        { ts: '2026-11-25 09:12:06', action: 'commit', message: '本地：补充常见问题', files: ['机器学习/模型评估/常见问题.md'], ok: true },
-        { ts: '2026-11-25 09:15:31', action: 'pull', message: '', files: ['机器学习/模型评估/常见问题.md'], ok: false }
-      ]
-    },
-    {
-      id: 'kb-b',
-      name: '机器学习知识库',
-      path: '服务端 / 示例知识库/机器学习',
-      fsPath: '示例知识库/机器学习',
-      branch: 'main',
-      upstream: 'origin/main',
-      ahead: 0,
-      behind: 2,
-      remote: 'origin  git@demo:kb-b.git',
-      files: [
-        { path: '模型评估/指标说明.md', code: ' M', state: 'modified', staged: false }
-      ],
-      conflicts: [],
-      merging: false,
-      log: [
-        { hash: 'c81d4f2', author: '远程协作者', date: '2026-11-25 08:30', subject: '补充告警阈值' }
-      ],
-      actions: [
-        { ts: '2026-11-25 08:31:44', action: 'fetch', message: '', files: [], ok: true }
-      ]
-    }
+/* =========================================================================
+ * LinkMind · Git 管理静态原型
+ * 说明：所有数据均为演示数据，存在 localStorage（lm-demo-git-wb-v1），
+ *       不调用任何后端接口，也不会执行真实 Git 命令。
+ * ========================================================================= */
+
+const STORE_KEY = 'lm-demo-git-wb-v1';
+
+/* ---------- 演示数据 ---------- */
+function defaultState(){
+  return {
+    /* managed：当前工程即仓库；parent：父级目录是仓库；unmanaged：未初始化 */
+    mode: 'managed',
+    tab: 'changes',
+    current: 'feature/git-management',
+    remote: 'git@github.com:linkmind/linkmind.git',
+    ahead: 2,
+    behind: 1,
+    merging: false,
+    files: [
+      { path: 'frontend/src/pages/MindMapPage.tsx', state: 'modified', code: ' M', staged: false },
+      { path: 'frontend/src/features/git/GitWorkbench.tsx', state: 'untracked', code: '??', staged: false },
+      { path: 'backend/app/api/v1/git/router.py', state: 'modified', code: ' M', staged: true },
+      { path: 'docs/15_API接口列表.md', state: 'added', code: 'A ', staged: true }
+    ],
+    conflicts: [],
+    selectedConflict: 0,
+    branches: [
+      { name: 'main', role: 'main', upstream: 'origin/main', last: '初始化 LinkMind 工程' },
+      { name: 'develop', role: 'develop', upstream: 'origin/develop', last: '合并 release/1.1 到 develop' },
+      { name: 'feature/git-management', role: 'feature', upstream: 'origin/feature/git-management', last: '新增 Git 管理原型与识别逻辑' },
+      { name: 'release/1.1', role: 'release', upstream: 'origin/release/1.1', last: '回归测试问题修复' },
+      { name: 'hotfix/1.0.1', role: 'hotfix', upstream: 'origin/hotfix/1.0.1', last: '修复登录态过期问题' }
+    ],
+    remoteBranches: [
+      { name: 'origin/main', last: '初始化 LinkMind 工程' },
+      { name: 'origin/develop', last: '合并 release/1.1 到 develop' },
+      { name: 'origin/feature/git-management', last: '新增 Git 管理原型与识别逻辑' },
+      { name: 'origin/release/1.1', last: '回归测试问题修复' },
+      { name: 'origin/hotfix/1.0.1', last: '修复登录态过期问题' }
+    ],
+    log: [
+      { hash: 'a7f3c21', branch: 'feature/git-management', author: '你', date: '2026-12-04 10:12', subject: '新增 Git 管理原型与识别逻辑' },
+      { hash: '9f3c2a1', branch: 'feature/git-management', author: '你', date: '2026-12-03 18:40', subject: '补充分支与远程配置界面' },
+      { hash: '4b7d0e8', branch: 'develop', author: '协作者', date: '2026-12-03 09:15', subject: '合并 release/1.1 到 develop' },
+      { hash: 'c81d4f2', branch: 'release/1.1', author: '协作者', date: '2026-12-02 16:22', subject: '回归测试问题修复' },
+      { hash: '1a2b3c4', branch: 'main', author: 'LinkMind Demo', date: '2026-11-25 10:05', subject: '初始化 LinkMind 工程' }
+    ]
+  };
+}
+
+/* 冲突演示数据（拉取时生成） */
+const CONFLICT_DEMO = {
+  path: 'docs/15_API接口列表.md',
+  ours: '# Git 接口\n\n## 本地新增\n\n- POST /api/v1/git/stage\n- POST /api/v1/git/commit\n',
+  theirs: '# Git 接口\n\n## 远程新增\n\n- POST /api/v1/git/pull\n- POST /api/v1/git/push\n',
+  working: '# Git 接口\n\n<<<<<<< HEAD\n## 本地新增\n\n- POST /api/v1/git/stage\n- POST /api/v1/git/commit\n=======\n## 远程新增\n\n- POST /api/v1/git/pull\n- POST /api/v1/git/push\n>>>>>>> origin/develop\n'
+};
+
+/* 行级差异演示数据：t=ctx 上下文，add 新增，del 删除 */
+const DIFF_DEMO = {
+  'frontend/src/pages/MindMapPage.tsx': [
+    { oldStart: 1, newStart: 1, lines: [
+      { t: 'ctx', s: 'import { useEffect, useState } from "react";' },
+      { t: 'ctx', s: 'import { useParams } from "react-router-dom";' },
+      { t: 'add', s: 'import { GitWorkbench } from "../features/git/GitWorkbench";' },
+      { t: 'ctx', s: 'import { MindMapCanvas } from "../features/mindmap/MindMapCanvas";' },
+      { t: 'ctx', s: '' },
+      { t: 'ctx', s: 'export function MindMapPage() {' },
+      { t: 'ctx', s: '  const { datasetId } = useParams();' },
+      { t: 'add', s: '  const [gitOpen, setGitOpen] = useState(false);' },
+      { t: 'ctx', s: '  // ...' }
+    ] },
+    { oldStart: 42, newStart: 44, lines: [
+      { t: 'ctx', s: '        <button className="mini" onClick={onExport}>导出</button>' },
+      { t: 'del', s: '        <button className="mini" onClick={onLog}>操作记录</button>' },
+      { t: 'add', s: '        <button className="mini" onClick={() => setGitOpen(true)}>Git 管理</button>' },
+      { t: 'add', s: '        <button className="mini" onClick={onLog}>操作记录</button>' },
+      { t: 'add', s: '        {gitOpen && <GitWorkbench onClose={() => setGitOpen(false)} />}' },
+      { t: 'ctx', s: '      </div>' }
+    ] }
+  ],
+  'frontend/src/features/git/GitWorkbench.tsx': [
+    { oldStart: 0, newStart: 1, lines: [
+      { t: 'add', s: 'import { useState } from "react";' },
+      { t: 'add', s: 'import { getGitStatus, stageFiles, commit } from "../../api/git";' },
+      { t: 'add', s: '' },
+      { t: 'add', s: 'export function GitWorkbench({ onClose }: Props) {' },
+      { t: 'add', s: '  const [status, setStatus] = useState<GitStatus | null>(null);' },
+      { t: 'add', s: '' },
+      { t: 'add', s: '  return (' },
+      { t: 'add', s: '    <aside className="git-workbench">' },
+      { t: 'add', s: '      <header>Git 管理</header>' },
+      { t: 'add', s: '      <main>当前分支：{status?.branch}</main>' },
+      { t: 'add', s: '    </aside>' },
+      { t: 'add', s: '  );' },
+      { t: 'add', s: '}' }
+    ] }
+  ],
+  'backend/app/api/v1/git/router.py': [
+    { oldStart: 1, newStart: 1, lines: [
+      { t: 'ctx', s: 'from fastapi import APIRouter, HTTPException' },
+      { t: 'add', s: 'from pydantic import BaseModel' },
+      { t: 'ctx', s: '' },
+      { t: 'ctx', s: 'from app.api.v1.git import service' },
+      { t: 'ctx', s: '' },
+      { t: 'ctx', s: 'router = APIRouter(prefix="/git", tags=["git"])' },
+      { t: 'add', s: '' },
+      { t: 'add', s: 'class CommitRequest(BaseModel):' },
+      { t: 'add', s: '    message: str' }
+    ] },
+    { oldStart: 24, newStart: 33, lines: [
+      { t: 'ctx', s: '@router.post("/commit")' },
+      { t: 'ctx', s: 'async def commit(payload: CommitRequest):' },
+      { t: 'ctx', s: '    result = service.commit(payload.message)' },
+      { t: 'del', s: '    return {"ok": True}' },
+      { t: 'add', s: '    return {"ok": True, "commit": result.hexsha}' }
+    ] }
+  ],
+  'docs/15_API接口列表.md': [
+    { oldStart: 0, newStart: 1, lines: [
+      { t: 'add', s: '## Git 管理接口' },
+      { t: 'add', s: '' },
+      { t: 'add', s: '| 方法 | 路径 | 说明 |' },
+      { t: 'add', s: '| --- | --- | --- |' },
+      { t: 'add', s: '| POST | /api/v1/git/init | 一键初始化仓库 |' },
+      { t: 'add', s: '| GET | /api/v1/git/status | 查询仓库状态与变更 |' },
+      { t: 'add', s: '| POST | /api/v1/git/stage | 暂存文件 |' },
+      { t: 'add', s: '| POST | /api/v1/git/commit | 提交已暂存文件 |' },
+      { t: 'add', s: '| POST | /api/v1/git/pull | 拉取远程更新 |' },
+      { t: 'add', s: '| POST | /api/v1/git/push | 推送本地提交 |' }
+    ] }
+  ],
+  '.gitignore': [
+    { oldStart: 0, newStart: 1, lines: [
+      { t: 'add', s: '# LinkMind' },
+      { t: 'add', s: 'node_modules/' },
+      { t: 'add', s: 'dist/' },
+      { t: 'add', s: '.env' },
+      { t: 'add', s: '*.log' },
+      { t: 'add', s: '__pycache__/' }
+    ] }
   ]
 };
 
-let store = null;
-let currentId = null;
+const STATE_LABEL = {
+  modified: 'M 修改', added: 'A 新增', deleted: 'D 删除',
+  untracked: '? 未跟踪', conflict: 'U 冲突',
+  renamed: 'R 改名', copied: 'C 复制'
+};
+const ROLE_LABEL = { main: 'main', develop: 'develop', feature: 'feature', release: 'release', hotfix: 'hotfix' };
 
+let state = null;
+
+/* ---------- 工具 ---------- */
 function escapeHtml(s){
-  return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
-
 function nowText(){
   const d = new Date();
   const p = v => String(v).padStart(2, '0');
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
 }
-
-function nowStamp(){
-  const d = new Date();
-  const p = v => String(v).padStart(2, '0');
-  return `${nowText()}:${p(d.getSeconds())}`;
+function shortHash(){
+  return Math.random().toString(16).slice(2, 9);
 }
-
-function loadStore(){
+function saveState(){
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) { /* 忽略存储异常 */ }
+}
+function loadState(){
   try {
-    const raw = localStorage.getItem(DEMO_GIT_KEY);
+    const raw = localStorage.getItem(STORE_KEY);
     if (raw){
       const data = JSON.parse(raw);
-      if (data && Array.isArray(data.repos)) return data;
+      if (data && Array.isArray(data.files) && Array.isArray(data.branches)) return data;
     }
   } catch (e) { /* 忽略损坏的演示数据 */ }
-  const data = JSON.parse(JSON.stringify(DEMO_GIT_DEFAULT));
-  try { localStorage.setItem(DEMO_GIT_KEY, JSON.stringify(data)); } catch (e) { /* 忽略 */ }
-  return data;
-}
-
-function saveStore(){
-  try { localStorage.setItem(DEMO_GIT_KEY, JSON.stringify(store)); } catch (e) { /* 忽略 */ }
-}
-
-function repo(){
-  return (store.repos || []).find(r => r.id === currentId) || null;
+  return defaultState();
 }
 
 let toastTimer = null;
@@ -294,377 +742,782 @@ function toast(text, isErr){
   toastTimer = setTimeout(() => el.classList.remove('on'), 2600);
 }
 
-function addAction(action, message, files, ok){
-  const target = repo();
-  if (!target) return;
-  target.actions = target.actions || [];
-  target.actions.unshift({ ts: nowStamp(), action, message: message || '', files: files || [], ok: !!ok });
-  if (target.actions.length > 60) target.actions.length = 60;
+/* ---------- 弹窗 ---------- */
+let dlgOnOk = null;
+function openDlg(opts){
+  document.getElementById('dlgTitle').textContent = opts.title || '操作';
+  document.getElementById('dlgBody').innerHTML = opts.body || '';
+  document.getElementById('dlgErr').textContent = '';
+  const ok = document.getElementById('dlgOk');
+  ok.textContent = opts.okText || '确定';
+  ok.className = 'mini ' + (opts.okClass || 'primary');
+  dlgOnOk = opts.onOk || null;
+  document.getElementById('dlg').classList.add('on');
+  if (opts.focus){
+    setTimeout(() => {
+      const el = document.getElementById(opts.focus);
+      if (el) el.focus();
+    }, 30);
+  }
 }
+function closeDlg(){ document.getElementById('dlg').classList.remove('on'); dlgOnOk = null; }
 
-function counts(target){
-  const files = target.files || [];
+/* ---------- 识别状态 ---------- */
+function modeInfo(){
+  if (state.mode === 'parent'){
+    return {
+      projectGit: false, parentGit: true, root: '/coding',
+      resultClass: 'warn',
+      result: '<b>识别结果：父级目录已被 Git 管理</b><br>当前工程未直接受 Git 管理，但检测到 <code>/coding/.git</code>。后续提交会作用于父级仓库，请确认仓库边界与提交范围。'
+    };
+  }
+  if (state.mode === 'unmanaged'){
+    return {
+      projectGit: false, parentGit: false, root: '',
+      resultClass: 'todo',
+      result: '<b>识别结果：尚未纳入 Git 管理</b><br>当前工程与父级目录均未检测到 <code>.git</code>，可以使用下方「一键初始化」创建仓库。'
+    };
+  }
   return {
-    total: files.length,
-    staged: files.filter(f => f.staged).length,
-    unstaged: files.filter(f => !f.staged && !f.conflict).length,
-    untracked: files.filter(f => f.state === 'untracked').length,
-    conflict: files.filter(f => f.conflict).length
+    projectGit: true, parentGit: false, root: '/coding/linkmind',
+    resultClass: 'ok',
+    result: '<b>识别结果：当前工程已被 Git 管理</b><br>仓库根目录 <code>/coding/linkmind</code>，可直接进行分支管理、拉取、暂存、提交与推送。'
   };
 }
 
-/* ---------- 渲染 ---------- */
-function renderRepoSel(){
-  const sel = document.getElementById('repoSel');
-  const repos = store.repos || [];
-  const empty = document.getElementById('empty');
-  const main = document.getElementById('main');
-  const removeBtn = document.getElementById('removeBtn');
-  if (!repos.length){
-    empty.style.display = '';
-    main.style.display = 'none';
-    removeBtn.disabled = true;
-    currentId = null;
-    return;
+/* ---------- 渲染：识别 ---------- */
+function renderDetect(){
+  const info = modeInfo();
+  document.getElementById('modeSel').value = state.mode;
+
+  // 顶栏显性展示当前分支，切换模式 / 分支后同步更新
+  const topBranch = document.getElementById('topBranch');
+  if (state.mode === 'unmanaged'){
+    topBranch.style.display = 'none';
+  } else {
+    topBranch.style.display = '';
+    const ab = (state.ahead ? ' ↑' + state.ahead : '') + (state.behind ? ' ↓' + state.behind : '');
+    topBranch.innerHTML = `<span class="tb-dot"></span>当前分支 <b>${escapeHtml(state.current)}</b>${ab ? `<span class="tb-ab">${ab}</span>` : ''}`;
+    topBranch.title = '当前所在分支：' + state.current;
   }
-  empty.style.display = 'none';
-  main.style.display = '';
-  removeBtn.disabled = false;
-  sel.innerHTML = repos.map(r => `<option value="${r.id}">${escapeHtml(r.name)}</option>`).join('');
-  if (!repos.some(r => r.id === currentId)) currentId = repos[0].id;
-  sel.value = currentId;
-  renderAll();
+
+  const scan = [];
+  scan.push(`<div class="scan-item">
+    <span class="dot ${info.projectGit ? 'ok' : 'no'}">${info.projectGit ? '✓' : '×'}</span>
+    当前工程目录 <span class="path">/coding/linkmind/.git</span>
+    <span class="git-badge ${info.projectGit ? 'g-added' : 'g-untracked'}">${info.projectGit ? '已找到' : '未找到'}</span>
+  </div>`);
+  scan.push(`<div class="scan-item">
+    <span class="dot ${info.parentGit ? 'ok' : 'no'}">${info.parentGit ? '✓' : '×'}</span>
+    父级目录 <span class="path">/coding/.git</span>
+    <span class="git-badge ${info.parentGit ? 'g-added' : 'g-untracked'}">${info.parentGit ? '已找到' : '未找到'}</span>
+  </div>`);
+  document.getElementById('scanList').innerHTML = scan.join('');
+  document.getElementById('detectResult').className = 'detect-result ' + info.resultClass;
+  document.getElementById('detectResult').innerHTML = info.result;
+
+  const managed = state.mode !== 'unmanaged';
+  document.getElementById('initCard').style.display = managed ? 'none' : '';
+  document.getElementById('workbench').style.display = managed ? '' : 'none';
 }
 
-function selectRepo(id){
-  currentId = id;
-  renderAll();
-}
+/* ---------- 渲染：概览 ---------- */
+function renderSummary(){
+  const info = modeInfo();
+  document.getElementById('curBranch').textContent = state.current;
+  document.getElementById('repoRoot').textContent = '仓库根目录：' + (info.root || '—');
 
-function renderAll(){
-  renderHeader();
-  renderStatus();
-  renderConflicts();
-  renderLog();
-  renderActions();
-}
+  document.getElementById('modeWarn').innerHTML = state.mode === 'parent'
+    ? '<div class="warn-banner">当前工程位于父级仓库 <code>/coding</code> 内，提交 / 分支操作会影响父级仓库中的其他工程，请谨慎确认。</div>'
+    : '';
 
-function renderHeader(){
-  const target = repo();
-  if (!target) return;
-  document.getElementById('repoPath').textContent = target.path || '';
-  document.getElementById('repoBranch').textContent = target.branch || '未知分支';
-}
+  const staged = state.files.filter(f => f.staged).length;
+  const unstaged = state.files.filter(f => !f.staged && f.state !== 'conflict' && f.state !== 'untracked').length;
+  const untracked = state.files.filter(f => f.state === 'untracked' && !f.staged).length;
+  const conflict = state.files.filter(f => f.state === 'conflict').length;
 
-function renderStatus(){
-  const target = repo();
-  if (!target) return;
-  const data = counts(target);
-  const last = (target.log || [])[0];
   document.getElementById('summary').innerHTML = `
-    <span>分支 <b>${escapeHtml(target.branch || '—')}</b></span>
-    <span>上游 <b>${escapeHtml(target.upstream || '未设置')}</b></span>
-    <span class="${target.ahead ? 'good' : ''}">领先 <b>${target.ahead || 0}</b></span>
-    <span class="${target.behind ? 'bad' : ''}">落后 <b>${target.behind || 0}</b></span>
-    <span>变更 <b>${data.total}</b></span>
-    <span class="${data.conflict ? 'bad' : ''}">冲突 <b>${data.conflict}</b></span>
-    ${target.merging ? '<span class="bad">合并进行中</span>' : ''}
-    ${last ? `<span>最近提交 <b>${escapeHtml(last.hash)}</b> ${escapeHtml(last.subject)}</span>` : ''}`;
+    <span>上游 <b>${escapeHtml('origin/' + state.current)}</b></span>
+    <span class="${state.ahead ? 'good' : 'muted'}">领先 <b>${state.ahead || 0}</b></span>
+    <span class="${state.behind ? 'bad' : 'muted'}">落后 <b>${state.behind || 0}</b></span>
+    <span>已暂存 <b>${staged}</b></span>
+    <span>未暂存 <b>${unstaged}</b></span>
+    <span>未跟踪 <b>${untracked}</b></span>
+    <span class="${conflict ? 'bad' : 'muted'}">冲突 <b>${conflict}</b></span>
+    ${state.merging ? '<span class="bad">合并进行中</span>' : ''}`;
+}
 
-  document.getElementById('fileCount').textContent = `共 ${data.total} 个，已暂存 ${data.staged}，未暂存 ${data.unstaged}，未跟踪 ${data.untracked}`;
-  const rows = document.getElementById('fileRows');
-  const files = target.files || [];
+/* ---------- 渲染：Tab ---------- */
+function renderTabs(){
+  const fileCount = state.files.filter(f => f.state !== 'conflict').length;
+  const conflictCount = state.files.filter(f => f.state === 'conflict').length;
+  document.getElementById('tabFiles').textContent = fileCount;
+  document.getElementById('tabConflicts').textContent = conflictCount;
+  document.querySelectorAll('#tabs button').forEach(btn => {
+    btn.classList.toggle('on', btn.dataset.tab === state.tab);
+  });
+  document.querySelectorAll('.panel').forEach(p => {
+    p.classList.toggle('on', p.id === 'panel-' + state.tab);
+  });
+}
+
+/* ---------- 渲染：变更 ---------- */
+function renderChanges(){
+  const files = state.files;
+  const normal = files.filter(f => f.state !== 'conflict');
+  const staged = normal.filter(f => f.staged).length;
+  const unstaged = normal.filter(f => !f.staged).length;
+  const conflict = files.filter(f => f.state === 'conflict').length;
+  document.getElementById('chgSummary').textContent = `共 ${files.length} 个，已暂存 ${staged}，未暂存 ${unstaged}${conflict ? `，冲突 ${conflict}` : ''}`;
+
+  const rows = document.getElementById('chgRows');
   if (!files.length){
-    rows.innerHTML = '<tr><td colspan="4"><div class="empty">工作区干净，没有待处理的变更</div></td></tr>';
+    rows.innerHTML = '<tr><td colspan="6"><div class="empty">工作区干净，没有待处理的变更</div></td></tr>';
     return;
   }
-  rows.innerHTML = files.map(f => `
-    <tr>
-      <td><input type="checkbox" class="fchk" value="${escapeHtml(f.path)}" ${f.conflict ? 'disabled' : ''}></td>
-      <td>${escapeHtml(f.path)}</td>
-      <td><span class="git-badge g-${f.state}">${escapeHtml(GIT_LABEL[f.state] || f.code)}</span></td>
-      <td>${f.conflict ? '<span class="unstaged">冲突</span>' : (f.staged ? '<span class="staged">已暂存</span>' : '<span class="unstaged">未暂存</span>')}</td>
-    </tr>`).join('');
+  rows.innerHTML = files.map(f => f.state === 'conflict'
+    ? `<tr>
+        <td><input type="checkbox" disabled></td>
+        <td><a class="file-link" onclick="openDiff('${encodeURIComponent(f.path)}')" title="查看行级差异">${escapeHtml(f.path)}</a></td>
+        <td><span class="git-badge g-conflict">${escapeHtml(STATE_LABEL[f.state] || f.code)}</span></td>
+        <td class="diff-sum">${diffSumHtml(f)}</td>
+        <td><span class="conflict-txt">冲突</span></td>
+        <td class="acts"><button onclick="goConflict()">去解决</button></td>
+      </tr>`
+    : `<tr>
+        <td><input type="checkbox" class="fchk" value="${escapeHtml(f.path)}"></td>
+        <td><a class="file-link" onclick="openDiff('${encodeURIComponent(f.path)}')" title="查看行级差异">${escapeHtml(f.path)}</a></td>
+        <td><span class="git-badge g-${f.state}">${escapeHtml(STATE_LABEL[f.state] || f.code)}</span></td>
+        <td class="diff-sum">${diffSumHtml(f)}</td>
+        <td>${f.staged ? '<span class="staged">已暂存</span>' : '<span class="unstaged">未暂存</span>'}</td>
+        <td class="acts">
+          ${f.staged
+            ? `<button onclick="stageOne('${encodeURIComponent(f.path)}', false)">取消暂存</button>`
+            : `<button onclick="stageOne('${encodeURIComponent(f.path)}', true)">暂存</button>`}
+        </td>
+      </tr>`).join('');
 }
 
-function renderConflicts(){
-  const target = repo();
-  if (!target) return;
-  const conflicts = target.conflicts || [];
-  const card = document.getElementById('conflictCard');
-  if (!conflicts.length){
-    card.style.display = 'none';
-    return;
+/* 变更列表中的行级改动统计 */
+function diffSumHtml(f){
+  if (f.state === 'conflict') return '<span class="none">—</span>';
+  const st = diffStats(DIFF_DEMO[f.path] || fallbackDiff(f));
+  if (!st.add && !st.del) return '<span class="none">无</span>';
+  return `<span class="add">+${st.add}</span> <span class="del">-${st.del}</span>`;
+}
+
+function goConflict(){ switchTab('conflicts'); }
+
+/* ---------- 文件行级差异查看 ---------- */
+function fallbackDiff(file){
+  const path = (file && file.path) || '未知文件';
+  if (file && file.state === 'untracked'){
+    return [{ oldStart: 0, newStart: 1, lines: [
+      { t: 'add', s: '// 新文件：' + path },
+      { t: 'add', s: '// 未跟踪文件在首次提交前，全部内容视为新增' },
+      { t: 'add', s: '' },
+      { t: 'add', s: 'export const demo = true;' }
+    ] }];
   }
-  card.style.display = '';
-  document.getElementById('conflictCount').textContent = `共 ${conflicts.length} 个文件，解决后点击完成合并`;
-  document.getElementById('continueBtn').disabled = true;
-  document.getElementById('conflictList').innerHTML = conflicts.map((item, index) => `
-    <div class="conflict">
-      <div class="cf-hd"><b>${escapeHtml(item.path)}</b><span style="font-size:11.5px;color:#8a94a6">保留一侧，或编辑合并结果</span></div>
-      <div class="cf-cols">
-        <div><div class="cf-label">本地版本（ours）</div><textarea readonly rows="6">${escapeHtml(item.ours)}</textarea></div>
-        <div><div class="cf-label">远端版本（theirs）</div><textarea readonly rows="6">${escapeHtml(item.theirs)}</textarea></div>
-      </div>
-      <div class="cf-label" style="margin-top:10px">合并结果（可编辑）</div>
-      <textarea class="cf-edit" id="cfEdit-${index}" rows="7">${escapeHtml(item.working)}</textarea>
-      <div class="cf-act">
-        <button class="mini" onclick="resolveConflict(${index}, 'ours')">保留本地</button>
-        <button class="mini" onclick="resolveConflict(${index}, 'theirs')">保留远端</button>
-        <button class="mini primary" onclick="resolveContent(${index})">保存并标记解决</button>
-      </div>
-    </div>`).join('');
+  if (file && file.state === 'added'){
+    return [{ oldStart: 0, newStart: 1, lines: [
+      { t: 'add', s: '// 新增文件：' + path },
+      { t: 'add', s: '// 原型演示：展示新增文件的行级内容' }
+    ] }];
+  }
+  if (file && file.state === 'deleted'){
+    return [{ oldStart: 1, newStart: 0, lines: [
+      { t: 'del', s: '// 已删除文件：' + path },
+      { t: 'del', s: '// 原型演示：展示被删除的行' }
+    ] }];
+  }
+  return [{ oldStart: 1, newStart: 1, lines: [
+    { t: 'ctx', s: '// ' + path },
+    { t: 'ctx', s: '// 上下文行（未改动）' },
+    { t: 'del', s: '// 旧内容（演示，已删除）' },
+    { t: 'add', s: '// 新内容（演示，已新增）' },
+    { t: 'add', s: '// 新增行（演示）' }
+  ] }];
 }
 
-function renderLog(){
-  const target = repo();
-  const entries = (target && target.log) || [];
-  document.getElementById('logList').innerHTML = entries.length ? entries.map(item => `
-    <div class="row"><span class="t">${escapeHtml(item.date)}</span> · <b>${escapeHtml(item.hash)}</b> · ${escapeHtml(item.author)}<br>${escapeHtml(item.subject)}</div>`).join('')
-    : '<div class="empty">暂无提交</div>';
+function diffStats(hunks){
+  const stats = { add: 0, del: 0, same: 0, conflict: 0 };
+  (hunks || []).forEach(h => (h.lines || []).forEach(l => {
+    if (l.t === 'add') stats.add++;
+    else if (l.t === 'del') stats.del++;
+    else if (l.t === 'conflict') stats.conflict++;
+    else stats.same++;
+  }));
+  return stats;
 }
 
-function renderActions(){
-  const target = repo();
-  const entries = (target && target.actions) || [];
-  document.getElementById('actionList').innerHTML = entries.length ? entries.map(item => `
-    <div class="row">
-      <span class="t">${escapeHtml(item.ts)}</span> · ${escapeHtml(item.action)} · <span class="${item.ok ? 'ok' : 'fail'}">${item.ok ? '成功' : '失败'}</span>
-      ${item.message ? '<br>' + escapeHtml(item.message) : ''}
-      ${item.files && item.files.length ? '<br><span class="t">' + item.files.map(escapeHtml).join('、') + '</span>' : ''}
-    </div>`).join('') : '<div class="empty">暂无 Git 动作记录</div>';
+function renderDiff(path, file, hunks, isConflict){
+  document.getElementById('diffPath').textContent = path;
+
+  const stateName = (file && file.state) || 'modified';
+  const badge = `<span class="git-badge g-${stateName}">${escapeHtml(STATE_LABEL[stateName] || stateName)}</span>`;
+  const staged = isConflict
+    ? ' <span class="conflict-txt">待解决</span>'
+    : (file && file.staged ? ' <span class="staged">已暂存</span>' : ' <span class="unstaged">工作区</span>');
+  document.getElementById('diffState').innerHTML = badge + staged;
+
+  const stats = diffStats(hunks);
+  document.getElementById('diffStats').innerHTML = isConflict
+    ? `<span class="same">冲突标记 ${stats.conflict}</span>`
+    : `<span class="add">+${stats.add}</span><span class="del">-${stats.del}</span><span class="same">上下文 ${stats.same}</span>`;
+
+  let html = '<table class="diff-table"><tbody>';
+  (hunks || []).forEach(h => {
+    let oldCount = 0, newCount = 0;
+    (h.lines || []).forEach(l => {
+      if (l.t !== 'add') oldCount++;
+      if (l.t !== 'del') newCount++;
+    });
+    html += `<tr class="hunk"><td colspan="4">@@ -${h.oldStart || 0},${oldCount} +${h.newStart || 0},${newCount} @@</td></tr>`;
+
+    let o = h.oldStart || 1;
+    let n = h.newStart || 1;
+    (h.lines || []).forEach(l => {
+      let oNo = '', nNo = '';
+      if (l.t === 'add'){ nNo = n++; }
+      else if (l.t === 'del'){ oNo = o++; }
+      else { oNo = o++; nNo = n++; }
+      const sign = l.t === 'add' ? '+' : (l.t === 'del' ? '-' : (l.t === 'conflict' ? '!' : ' '));
+      html += `<tr class="${l.t}"><td class="ln">${oNo}</td><td class="ln">${nNo}</td><td class="sign">${sign}</td><td class="code">${escapeHtml(l.s)}</td></tr>`;
+    });
+  });
+  html += '</tbody></table>';
+  document.getElementById('diffBody').innerHTML = html;
+
+  document.getElementById('diffFoot').innerHTML = isConflict
+    ? '<span>该文件存在未解决的冲突，需处理后才能提交。</span><span class="sp"></span><button class="mini primary" onclick="gotoConflictFromDiff()">去冲突页解决</button>'
+    : `<span>${file && file.staged ? '当前差异已暂存' : '当前差异位于工作区'} · 绿色为新增，红色为删除；修改内容以红色旧行 + 绿色新行成对展示</span>`;
 }
 
-function refreshAll(){
-  renderAll();
+function openDiff(encodedPath){
+  const path = decodeURIComponent(encodedPath);
+  const file = state.files.find(f => f.path === path) || { path, state: 'modified', staged: false };
+  const conflict = (state.conflicts || []).find(c => c.path === path);
+  const isConflict = file.state === 'conflict' || !!conflict;
+
+  let hunks;
+  if (isConflict){
+    const working = (conflict && conflict.working) || CONFLICT_DEMO.working;
+    hunks = [{ oldStart: 1, newStart: 1, lines: working.split('\n').map(line => ({
+      t: /^(<{7}|={7}|>{7})/.test(line) ? 'conflict' : 'ctx',
+      s: line
+    })) }];
+  } else {
+    hunks = DIFF_DEMO[path] || fallbackDiff(file);
+  }
+
+  renderDiff(path, file, hunks, isConflict);
+  document.getElementById('diffDlg').classList.add('on');
 }
 
-/* ---------- 提交 / 拉取 / 推送 ---------- */
+function closeDiff(){ document.getElementById('diffDlg').classList.remove('on'); }
+
+function gotoConflictFromDiff(){
+  closeDiff();
+  switchTab('conflicts');
+}
+
+
 function checkAll(on){
-  document.querySelectorAll('.fchk:not(:disabled)').forEach(el => { el.checked = on; });
+  document.querySelectorAll('.fchk').forEach(el => { el.checked = on; });
+}
+function selectedPaths(){
+  return Array.from(document.querySelectorAll('.fchk:checked')).map(el => el.value);
+}
+function stageSelected(){
+  const paths = selectedPaths();
+  if (!paths.length){ toast('请先勾选文件', true); return; }
+  state.files.forEach(f => { if (paths.includes(f.path)) f.staged = true; });
+  saveState(); renderAll();
+  toast(`已暂存 ${paths.length} 个文件`);
+}
+function unstageSelected(){
+  const paths = selectedPaths();
+  if (!paths.length){ toast('请先勾选文件', true); return; }
+  state.files.forEach(f => { if (paths.includes(f.path)) f.staged = false; });
+  saveState(); renderAll();
+  toast(`已取消暂存 ${paths.length} 个文件`);
+}
+function stageOne(encodedPath, staged){
+  const path = decodeURIComponent(encodedPath);
+  const file = state.files.find(f => f.path === path);
+  if (!file) return;
+  file.staged = staged;
+  saveState(); renderAll();
+  toast(staged ? '已暂存：' + path : '已取消暂存：' + path);
 }
 
-function doCommit(all){
-  const target = repo();
-  if (!target) return;
-  const message = document.getElementById('commitMsg').value.trim();
-  if (!message){ toast('请填写提交信息', true); document.getElementById('commitMsg').focus(); return; }
-  const pending = (target.files || []).filter(f => !f.conflict);
-  const checked = Array.from(document.querySelectorAll('.fchk:checked')).map(el => el.value);
-  const paths = all ? pending.map(f => f.path) : pending.filter(f => checked.includes(f.path)).map(f => f.path);
-  if (!paths.length){ toast(all ? '没有可提交的变更' : '请勾选要提交的文件，或点击「提交全部」', true); return; }
-  target.files = (target.files || []).filter(f => !paths.includes(f.path));
-  target.ahead = (target.ahead || 0) + 1;
-  target.log = target.log || [];
-  target.log.unshift({ hash: Math.random().toString(16).slice(2, 9), author: '本地成员', date: nowText(), subject: message });
-  addAction('commit', message, paths, true);
-  saveStore();
+function doCommit(){
+  if (state.merging){
+    toast('当前正在合并，请先完成或放弃合并', true);
+    return;
+  }
+  const msg = document.getElementById('commitMsg').value.trim();
+  if (!msg){ toast('请填写提交信息', true); document.getElementById('commitMsg').focus(); return; }
+  const staged = state.files.filter(f => f.staged && f.state !== 'conflict');
+  if (!staged.length){ toast('没有已暂存的文件，请先暂存', true); return; }
+  const paths = staged.map(f => f.path);
+  state.files = state.files.filter(f => !paths.includes(f.path));
+  state.ahead = (state.ahead || 0) + 1;
+  state.log.unshift({ hash: shortHash(), branch: state.current, author: '你', date: nowText(), subject: msg });
+  saveState();
   document.getElementById('commitMsg').value = '';
   renderAll();
   toast(`提交成功，共 ${paths.length} 个文件`);
 }
 
-function doPull(){
-  const target = repo();
-  if (!target) return;
-  if (target.merging){
-    toast('当前有未完成的合并，请先完成或放弃合并', true);
-    return;
-  }
-  if (!target.behind){
-    toast('已是最新，无需拉取');
-    return;
-  }
-  if (target.pullConflict){
-    target.behind = 0;
-    target.merging = true;
-    target.conflicts = target.conflicts && target.conflicts.length ? target.conflicts : [{
-      path: '机器学习/模型评估/常见问题.md',
-      ours: '# 常见问题\n\n## 本地补充\n\n本节由本地成员添加。\n',
-      theirs: '# 常见问题\n\n## 远程补充\n\n本节由远程协作者添加。\n',
-      working: '# 常见问题\n\n<<<<<<< HEAD\n## 本地补充\n\n本节由本地成员添加。\n=======\n## 远程补充\n\n本节由远程协作者添加。\n>>>>>>> origin/main\n'
-    }];
-    const hasFile = (target.files || []).some(f => f.path === target.conflicts[0].path);
-    if (!hasFile){
-      target.files = target.files || [];
-      target.files.push({ path: target.conflicts[0].path, code: 'UU', state: 'conflict', staged: false, conflict: true });
+/* ---------- 渲染：分支 ---------- */
+function renderBranches(){
+  const local = document.getElementById('brLocal');
+  local.innerHTML = state.branches.map(b => `
+    <tr class="${b.name === state.current ? 'current' : ''}">
+      <td class="mono">${escapeHtml(b.name)}${b.name === state.current ? ' <span class="git-badge g-added">当前</span>' : ''}</td>
+      <td><span class="role ${b.role}">${escapeHtml(ROLE_LABEL[b.role] || b.role)}</span></td>
+      <td class="mono">${escapeHtml(b.upstream || '—')}</td>
+      <td>${escapeHtml(b.last || '—')}</td>
+      <td class="acts">
+        <button onclick="switchBranch('${encodeURIComponent(b.name)}')" ${b.name === state.current ? 'disabled' : ''}>切换</button>
+        <button onclick="mergeBranch('${encodeURIComponent(b.name)}')" ${b.name === state.current ? 'disabled' : ''}>合并到当前</button>
+        <button class="danger" onclick="deleteBranch('${encodeURIComponent(b.name)}')" ${b.name === state.current ? 'disabled' : ''}>删除</button>
+      </td>
+    </tr>`).join('');
+
+  document.getElementById('brRemote').innerHTML = state.remoteBranches.map(b => `
+    <tr>
+      <td class="mono">${escapeHtml(b.name)}</td>
+      <td><span class="role remote">remote</span></td>
+      <td>${escapeHtml(b.last || '—')}</td>
+      <td class="acts"><button onclick="checkoutRemote('${encodeURIComponent(b.name)}')">检出</button></td>
+    </tr>`).join('');
+}
+
+function openCreateBranch(){
+  openDlg({
+    title: '新建分支',
+    body: `
+      <label>分支类型</label>
+      <select id="fType">
+        <option value="feature">feature（功能）</option>
+        <option value="release">release（发布）</option>
+        <option value="hotfix">hotfix（热修复）</option>
+        <option value="develop">develop（集成）</option>
+      </select>
+      <label>分支名称</label>
+      <input id="fName" placeholder="例如：git-management">
+      <div class="pTip">将基于当前分支 <b>${escapeHtml(state.current)}</b> 创建，并自动切换过去。</div>`,
+    okText: '创建并切换',
+    focus: 'fName',
+    onOk(){
+      const type = document.getElementById('fType').value;
+      const raw = document.getElementById('fName').value.trim();
+      if (!raw) return '请填写分支名称';
+      if (!/^[A-Za-z0-9._/-]+$/.test(raw)) return '分支名只能包含字母、数字、点、下划线、斜杠和短横线';
+      const name = raw.includes('/') ? raw : type + '/' + raw;
+      if (state.branches.some(b => b.name === name)) return '已存在同名分支';
+      state.branches.push({ name, role: type, upstream: '', last: '（新分支，暂无提交）' });
+      state.current = name;
+      state.ahead = 0;
+      state.behind = 0;
+      saveState();
+      closeDlg();
+      renderAll();
+      toast('已创建并切换到 ' + name);
+      return null;
     }
-    addAction('pull', '拉取产生冲突', target.conflicts.map(c => c.path), false);
-    saveStore();
-    renderAll();
-    toast('拉取产生冲突，请在冲突区解决', true);
-    return;
-  }
-  target.behind = 0;
-  addAction('pull', '快进合并成功', [], true);
-  saveStore();
-  renderAll();
-  toast('拉取成功');
+  });
 }
 
-function doPush(){
-  const target = repo();
-  if (!target) return;
-  if (target.behind){
-    toast('远端有新提交，请先拉取', true);
-    return;
-  }
-  if (!target.ahead){
-    toast('没有需要推送的提交');
-    return;
-  }
-  const pushed = target.ahead;
-  target.ahead = 0;
-  addAction('push', `推送 ${pushed} 个提交`, [], true);
-  saveStore();
-  renderAll();
-  toast('推送成功');
+function switchBranch(encoded){
+  const name = decodeURIComponent(encoded);
+  if (name === state.current) return;
+  if (state.merging){ toast('合并进行中，请先完成或放弃合并', true); return; }
+  state.current = name;
+  const b = state.branches.find(x => x.name === name);
+  state.ahead = name === 'feature/git-management' ? 2 : 0;
+  state.behind = name === 'feature/git-management' ? 1 : 0;
+  saveState(); renderAll();
+  toast('已切换到 ' + name + (b && b.role === 'feature' ? '（feature 分支）' : ''));
 }
 
-/* ---------- 冲突解决 ---------- */
-function resolveConflict(index, strategy){
-  const target = repo();
-  const item = target && target.conflicts && target.conflicts[index];
-  if (!item) return;
-  item.working = strategy === 'ours' ? item.ours : item.theirs;
-  finishConflict(target, item, strategy);
+function mergeBranch(encoded){
+  const name = decodeURIComponent(encoded);
+  if (name === state.current) return;
+  if (state.merging){ toast('已有未完成的合并', true); return; }
+  if (!confirm(`将「${name}」合并到「${state.current}」？\n\n原型演示：不会执行真实合并。`)) return;
+  state.log.unshift({ hash: shortHash(), branch: state.current, author: '你', date: nowText(), subject: `合并 ${name} 到 ${state.current}` });
+  state.ahead = (state.ahead || 0) + 1;
+  saveState(); renderAll();
+  toast('已合并 ' + name + ' → ' + state.current);
 }
 
-function resolveContent(index){
-  const target = repo();
-  const item = target && target.conflicts && target.conflicts[index];
-  if (!item) return;
-  const editor = document.getElementById('cfEdit-' + index);
-  finishConflict(target, item, 'content', editor ? editor.value : item.working);
+function deleteBranch(encoded){
+  const name = decodeURIComponent(encoded);
+  if (name === state.current){ toast('不能删除当前分支', true); return; }
+  if (!confirm(`删除本地分支「${name}」？\n仅删除本地分支，不会影响远程分支。`)) return;
+  state.branches = state.branches.filter(b => b.name !== name);
+  saveState(); renderAll();
+  toast('已删除本地分支 ' + name);
 }
 
-function finishConflict(target, item, strategy, content){
-  if (content !== undefined) item.working = content;
-  if (strategy !== 'content' && !item.working) item.working = strategy === 'ours' ? item.ours : item.theirs;
-  target.conflicts = (target.conflicts || []).filter(c => c.path !== item.path);
-  target.files = (target.files || []).filter(f => f.path !== item.path);
-  addAction('resolve:' + strategy, '', [item.path], true);
-  saveStore();
-  renderAll();
-  if (!target.conflicts.length && target.merging){
-    document.getElementById('continueBtn').disabled = false;
-    toast('所有冲突已标记解决，可点击「完成合并」');
+function checkoutRemote(encoded){
+  const remoteName = decodeURIComponent(encoded);
+  const localName = remoteName.replace(/^origin\//, '');
+  if (state.branches.some(b => b.name === localName)){
+    toast('本地已存在 ' + localName + '，已切换');
+    state.current = localName;
   } else {
-    toast('已标记解决，剩余 ' + target.conflicts.length + ' 个冲突');
+    const role = localName.split('/')[0];
+    state.branches.push({ name: localName, role: ['feature', 'release', 'hotfix', 'develop'].includes(role) ? role : 'main', upstream: remoteName, last: '（从远程检出）' });
+    state.current = localName;
+    toast('已从 ' + remoteName + ' 检出本地分支');
+  }
+  saveState(); renderAll();
+}
+
+function openGitflowHelp(){
+  openDlg({
+    title: 'GitFlow 约定',
+    body: `<div style="font-size:12.5px;line-height:1.9;color:#4a5568">
+      <b>main</b>：稳定分支，只接受 release 与 hotfix 合并，可随时发布。<br>
+      <b>develop</b>：日常集成分支，feature 完成后合入此处。<br>
+      <b>feature/*</b>：功能开发，从 develop 切出，完成后合回 develop。<br>
+      <b>release/*</b>：发布准备，从 develop 切出，冻结功能、只修缺陷，完成后合入 main 与 develop。<br>
+      <b>hotfix/*</b>：线上紧急修复，从 main 切出，完成后同时合入 main 与 develop。
+    </div>`,
+    okText: '知道了',
+    onOk(){ closeDlg(); return null; }
+  });
+}
+
+/* ---------- 渲染：远程 ---------- */
+function renderRemote(){
+  const input = document.getElementById('remoteInput');
+  if (document.activeElement !== input) input.value = state.remote || '';
+  const isSsh = /^git@/.test(state.remote || '');
+  document.getElementById('remoteMeta').innerHTML = `
+    <span>名称 <b>origin</b></span>
+    <span>协议 <b>${isSsh ? 'SSH' : 'HTTPS'}</b></span>
+    <span>地址 <b style="font-family:ui-monospace,Menlo,Consolas,monospace;font-size:11.5px">${escapeHtml(state.remote || '未设置')}</b></span>`;
+  document.getElementById('remoteTracks').innerHTML = state.branches.map(b => `
+    <tr>
+      <td class="mono">${escapeHtml(b.name)}</td>
+      <td class="mono">${escapeHtml(b.upstream || '未设置')}</td>
+      <td>${b.upstream ? '<span class="git-badge g-added">已追踪</span>' : '<span class="git-badge g-untracked">未追踪</span>'}</td>
+    </tr>`).join('');
+}
+function saveRemote(){
+  const val = document.getElementById('remoteInput').value.trim();
+  if (!val){ toast('远程地址不能为空', true); return; }
+  if (!/^git@|^https?:\/\//.test(val)){ toast('地址格式不支持，请使用 git@ 或 https:// 开头', true); return; }
+  state.remote = val;
+  saveState(); renderAll();
+  toast('已更新 origin 地址');
+}
+function testRemote(){
+  const val = document.getElementById('remoteInput').value.trim();
+  if (!val){ toast('请先填写远程地址', true); return; }
+  if (/bad|invalid|xxx/i.test(val)){ toast('连接失败：无法解析主机地址', true); return; }
+  toast('连接成功：origin 可达（演示）');
+}
+
+/* ---------- 渲染：冲突 ---------- */
+function renderConflicts(){
+  const conflicts = state.conflicts || [];
+  const body = document.getElementById('conflictBody');
+  document.getElementById('cfSummary').textContent = state.merging
+    ? `合并进行中，剩余 ${conflicts.length} 个文件`
+    : (conflicts.length ? `剩余 ${conflicts.length} 个文件` : '');
+
+  if (!conflicts.length){
+    body.innerHTML = `<div class="empty-state">
+      当前没有冲突${state.merging ? '，可以继续完成合并' : ''}。<br>
+      ${state.merging
+        ? '<button class="mini primary" style="margin-top:12px" onclick="continueMerge()">完成合并</button>'
+        : '<button class="mini" style="margin-top:12px" onclick="simulateConflict()">模拟拉取产生冲突</button>'}
+    </div>`;
+    return;
+  }
+
+  state.selectedConflict = Math.min(state.selectedConflict || 0, conflicts.length - 1);
+  const item = conflicts[state.selectedConflict];
+
+  body.innerHTML = `
+    ${state.merging ? `<div class="merge-banner">
+      <b>合并进行中</b>
+      <span><code>origin/${escapeHtml(state.current)}</code> → <code>${escapeHtml(state.current)}</code></span>
+      <span class="sp"></span>
+      <button class="mini ghost-danger" onclick="abortMerge()">放弃合并</button>
+      <button class="mini primary" onclick="continueMerge()" ${conflicts.length ? 'disabled' : ''}>继续合并</button>
+    </div>` : ''}
+    <div class="conflict">
+      <div class="cf-hd">
+        <b>${escapeHtml(item.path)}</b>
+        <span style="font-size:11.5px;color:#8a94a6">选择保留一侧，或直接编辑下方合并结果</span>
+        ${conflicts.length > 1 ? `<span class="sp"></span><select onchange="selectConflict(this.value)" style="padding:4px 8px;border:1px solid #d7dee8;border-radius:5px;font-size:12px">
+          ${conflicts.map((c, i) => `<option value="${i}" ${i === state.selectedConflict ? 'selected' : ''}>${escapeHtml(c.path)}</option>`).join('')}
+        </select>` : ''}
+      </div>
+      <div class="cf-cols">
+        <div><div class="cf-label">本地版本（ours · HEAD）</div><textarea readonly rows="6">${escapeHtml(item.ours)}</textarea></div>
+        <div><div class="cf-label">远端版本（theirs · origin）</div><textarea readonly rows="6">${escapeHtml(item.theirs)}</textarea></div>
+      </div>
+      <div class="cf-label" style="margin-top:10px">合并结果（可编辑，需移除冲突标记）</div>
+      <textarea class="cf-edit" id="cfEdit" rows="8">${escapeHtml(item.working)}</textarea>
+      <div class="cf-act">
+        <button class="mini" onclick="resolveConflict('ours')">采用本地</button>
+        <button class="mini" onclick="resolveConflict('theirs')">采用远端</button>
+        <button class="mini primary" onclick="resolveConflict('edit')">保存并标记解决</button>
+      </div>
+    </div>`;
+}
+
+function selectConflict(i){
+  state.selectedConflict = Number(i) || 0;
+  renderConflicts();
+}
+
+function resolveConflict(strategy){
+  const item = (state.conflicts || [])[state.selectedConflict];
+  if (!item) return;
+  let content = item.working;
+  if (strategy === 'ours') content = item.ours;
+  else if (strategy === 'theirs') content = item.theirs;
+  else {
+    const el = document.getElementById('cfEdit');
+    content = el ? el.value : item.working;
+    if (/^<{7}|^={7}|^>{7}/m.test(content)){
+      toast('合并结果中仍有冲突标记，请先清理', true);
+      return;
+    }
+  }
+  state.conflicts = state.conflicts.filter(c => c.path !== item.path);
+  state.files = state.files.filter(f => f.path !== item.path);
+  state.selectedConflict = 0;
+  state.log.unshift({ hash: shortHash(), branch: state.current, author: '你', date: nowText(), subject: `解决冲突：${item.path}` });
+  saveState(); renderAll();
+  if (!state.conflicts.length){
+    toast('所有冲突已解决，可以继续合并');
+  } else {
+    toast(`已标记解决，剩余 ${state.conflicts.length} 个冲突`);
   }
 }
 
 function continueMerge(){
-  const target = repo();
-  if (!target) return;
-  if (target.conflicts && target.conflicts.length){
-    toast('还有未解决的冲突文件', true);
-    return;
-  }
-  target.merging = false;
-  target.ahead = (target.ahead || 0) + 1;
-  target.log = target.log || [];
-  target.log.unshift({ hash: Math.random().toString(16).slice(2, 9), author: '本地成员', date: nowText(), subject: '合并 origin/main' });
-  addAction('merge:continue', '合并已完成', [], true);
-  saveStore();
-  renderAll();
+  if ((state.conflicts || []).length){ toast('还有未解决的冲突文件', true); return; }
+  state.merging = false;
+  state.ahead = (state.ahead || 0) + 1;
+  state.log.unshift({ hash: shortHash(), branch: state.current, author: '你', date: nowText(), subject: '完成合并 origin/' + state.current });
+  saveState(); renderAll();
   toast('合并已完成');
 }
 
 function abortMerge(){
-  const target = repo();
-  if (!target) return;
   if (!confirm('放弃本次合并？已做的冲突处理将被撤销。')) return;
-  const paths = (target.conflicts || []).map(c => c.path);
-  target.conflicts = [];
-  target.merging = false;
-  target.behind = Math.max(target.behind || 0, 1);
-  (target.files || []).forEach(f => {
-    if (paths.includes(f.path)){ f.conflict = false; f.state = 'modified'; f.code = ' M'; }
+  const paths = (state.conflicts || []).map(c => c.path);
+  state.merging = false;
+  state.conflicts = [];
+  state.selectedConflict = 0;
+  state.behind = (state.behind || 0) + 1;
+  // 放弃合并后，冲突文件回退为普通修改
+  state.files.forEach(f => {
+    if (paths.includes(f.path)){ f.state = 'modified'; f.code = ' M'; f.staged = false; }
   });
-  addAction('merge:abort', '已放弃合并', paths, true);
-  saveStore();
-  renderAll();
+  saveState(); renderAll();
   toast('已放弃合并');
 }
 
-/* ---------- 仓库登记（前端演示） ---------- */
-function openRepoDlg(){
-  document.getElementById('repoDlg').classList.add('on');
-  document.getElementById('repoNameInput').value = '';
-  document.getElementById('repoPathInput').value = '';
-  document.getElementById('repoErr').textContent = '';
-  const candidates = [
-    { name: '示例知识库', fsPath: '示例知识库' },
-    { name: '机器学习知识库', fsPath: '示例知识库/机器学习' }
+function markConflictFile(path){
+  const exist = state.files.find(f => f.path === path);
+  if (exist){ exist.state = 'conflict'; exist.code = 'UU'; exist.staged = false; }
+  else state.files.push({ path, state: 'conflict', code: 'UU', staged: false });
+}
+
+function simulateConflict(){
+  state.merging = true;
+  state.conflicts = [JSON.parse(JSON.stringify(CONFLICT_DEMO))];
+  state.selectedConflict = 0;
+  markConflictFile(CONFLICT_DEMO.path);
+  state.tab = 'conflicts';
+  saveState(); renderAll();
+  toast('已模拟拉取冲突，请解决后继续合并');
+}
+
+/* ---------- 渲染：历史 ---------- */
+function renderHistory(){
+  document.getElementById('histList').innerHTML = state.log.length ? state.log.map(item => {
+    const role = item.branch.split('/')[0];
+    const roleClass = ['main', 'develop', 'feature', 'release', 'hotfix'].includes(role) ? role : 'feature';
+    return `<div class="row">
+      <span class="t">${escapeHtml(item.date)}</span>
+      <span class="hash">${escapeHtml(item.hash)}</span>
+      <span class="role ${roleClass}">${escapeHtml(item.branch)}</span>
+      ${escapeHtml(item.author)}<br>${escapeHtml(item.subject)}
+    </div>`;
+  }).join('') : '<div class="empty">暂无提交</div>';
+}
+
+/* ---------- 拉取 / 推送 / fetch ---------- */
+function doFetch(){
+  state.behind = Math.max(state.behind || 0, 1);
+  saveState(); renderAll();
+  toast('fetch 完成：远端有 1 个新提交');
+}
+function doPull(){
+  if (state.merging){ toast('合并进行中，请先完成或放弃合并', true); return; }
+  if (!state.behind){ toast('已是最新，无需拉取'); return; }
+  state.behind = 0;
+  state.merging = true;
+  state.conflicts = [JSON.parse(JSON.stringify(CONFLICT_DEMO))];
+  state.selectedConflict = 0;
+  markConflictFile(CONFLICT_DEMO.path);
+  state.tab = 'conflicts';
+  saveState(); renderAll();
+  toast('拉取产生冲突，请在冲突页解决', true);
+}
+function doPush(){
+  if (state.merging){ toast('合并进行中，请先完成合并', true); return; }
+  if (state.behind){ toast('远端有新提交，请先拉取', true); return; }
+  if (!state.ahead){ toast('没有需要推送的提交'); return; }
+  const n = state.ahead;
+  state.ahead = 0;
+  saveState(); renderAll();
+  toast(`推送成功，共 ${n} 个提交`);
+}
+
+/* ---------- 其他动作 ---------- */
+function switchTab(name){
+  state.tab = name;
+  renderTabs();
+  saveState();
+}
+
+function setMode(mode){
+  if (!['managed', 'parent', 'unmanaged'].includes(mode)) return;
+  state.mode = mode;
+  if (mode === 'unmanaged') state.tab = 'changes';
+  saveState();
+  renderAll();
+}
+
+function detectAgain(){
+  renderAll();
+  const info = modeInfo();
+  toast(info.root ? '检测完成：仓库根目录 ' + info.root : '检测完成：未发现 Git 仓库');
+}
+
+function resetDemo(){
+  if (!confirm('重置为初始演示数据？')) return;
+  state = defaultState();
+  saveState(); renderAll();
+  toast('演示数据已重置');
+}
+
+function initRepo(){
+  const branch = document.getElementById('initBranch').value;
+  const remote = document.getElementById('initRemote').value.trim();
+  const withIgnore = document.getElementById('initIgnore').checked;
+  const withCommit = document.getElementById('initCommit').checked;
+
+  state.mode = 'managed';
+  state.current = branch || 'main';
+  state.remote = remote || 'git@github.com:linkmind/linkmind.git';
+  state.ahead = 0;
+  state.behind = 0;
+  state.merging = false;
+  state.conflicts = [];
+  state.files = withIgnore ? [{ path: '.gitignore', state: 'added', code: 'A ', staged: true }] : [];
+  state.branches = [
+    { name: 'main', role: 'main', upstream: remote ? 'origin/main' : '', last: withCommit ? 'Initial commit' : '—' },
+    { name: 'develop', role: 'develop', upstream: remote ? 'origin/develop' : '', last: '—' }
   ];
-  const wrap = document.getElementById('repoCandWrap');
-  wrap.innerHTML = '<div class="pTip" style="margin:0 0 6px">演示候选仓库（点击填入）</div>'
-    + candidates.map((it, i) => `<div class="cand" data-i="${i}"><b>${escapeHtml(it.name)}</b><span>${escapeHtml(it.fsPath)}</span></div>`).join('');
-  wrap.querySelectorAll('.cand').forEach(el => {
-    el.onclick = () => {
-      const item = candidates[Number(el.dataset.i)];
-      document.getElementById('repoNameInput').value = item.name;
-      document.getElementById('repoPathInput').value = item.fsPath;
-    };
-  });
+  state.current = branch === 'develop' ? 'develop' : 'main';
+  state.remoteBranches = remote
+    ? [{ name: 'origin/' + state.current, last: withCommit ? 'Initial commit' : '—' }]
+    : [];
+  state.log = withCommit
+    ? [{ hash: shortHash(), branch: state.current, author: '你', date: nowText(), subject: 'Initial commit' }]
+    : [];
+  state.tab = 'changes';
+
+  saveState(); renderAll();
+  toast(withCommit ? '仓库初始化完成，已创建首次提交' : '仓库初始化完成');
 }
 
-function closeRepoDlg(){
-  document.getElementById('repoDlg').classList.remove('on');
+/* ---------- 总渲染 ---------- */
+function renderAll(){
+  renderDetect();
+  if (state.mode !== 'unmanaged'){
+    renderSummary();
+    renderTabs();
+    renderChanges();
+    renderBranches();
+    renderRemote();
+    renderConflicts();
+    renderHistory();
+  }
 }
 
-function submitRepo(){
-  const name = document.getElementById('repoNameInput').value.trim();
-  const fsPath = document.getElementById('repoPathInput').value.trim().replace(/^\/+|\/+$/g, '');
-  const errEl = document.getElementById('repoErr');
-  if (!name){ errEl.textContent = '请填写仓库名称'; return; }
-  if ((store.repos || []).some(r => r.name === name)){ errEl.textContent = '已存在同名知识仓库'; return; }
-  const id = 'repo-' + Date.now().toString(36);
-  store.repos.push({
-    id,
-    name,
-    path: '服务端 / ' + (fsPath || '知识库根目录'),
-    fsPath,
-    branch: 'main',
-    upstream: 'origin/main',
-    ahead: 0,
-    behind: 0,
-    remote: 'origin（前端演示未配置）',
-    files: [],
-    conflicts: [],
-    merging: false,
-    log: [],
-    actions: []
-  });
-  currentId = id;
-  saveStore();
-  closeRepoDlg();
-  renderRepoSel();
-  toast('已添加演示仓库：' + name);
-}
-
-function removeRepo(){
-  const target = repo();
-  if (!target) return;
-  if (!confirm(`移除知识仓库「${target.name}」的登记？\n仅移除演示登记，不会删除任何文件。`)) return;
-  store.repos = store.repos.filter(r => r.id !== target.id);
-  currentId = store.repos.length ? store.repos[0].id : null;
-  saveStore();
-  renderRepoSel();
-  toast('已移除登记');
-}
-
-document.addEventListener('keydown', e => {
-  if (e.key === 'Escape' && document.getElementById('repoDlg').classList.contains('on')) closeRepoDlg();
-});
-
+/* ---------- 初始化 ---------- */
 document.addEventListener('DOMContentLoaded', () => {
-  document.getElementById('repoDlg').addEventListener('click', e => {
-    if (e.target === document.getElementById('repoDlg')) closeRepoDlg();
+  state = loadState();
+  if (!['managed', 'parent', 'unmanaged'].includes(state.mode)) state.mode = 'managed';
+  if (!['changes', 'branches', 'remote', 'conflicts', 'flow'].includes(state.tab)) state.tab = 'changes';
+  state.conflicts = state.conflicts || [];
+  state.remoteBranches = state.remoteBranches || [];
+  state.log = state.log || [];
+  saveState(); // 首次打开即落盘，脑图工具栏可同步展示当前分支
+
+  const params = new URLSearchParams(location.search);
+  const fromMap = params.get('map');
+  if (fromMap){
+    document.getElementById('fromMap').textContent = '来自脑图：' + fromMap;
+    // 返回脑图：带上脑图标题，直接回到该脑图视图，而不是首页
+    document.getElementById('backMap').href = 'demo-mindmap.html?map=' + encodeURIComponent(fromMap);
+  } else {
+    // 直接打开 Git 管理页时没有脑图上下文，只保留「返回首页」
+    document.getElementById('backMap').style.display = 'none';
+  }
+
+  renderAll();
+
+  document.getElementById('diffDlg').addEventListener('click', e => {
+    if (e.target === document.getElementById('diffDlg')) closeDiff();
   });
-  store = loadStore();
-  renderRepoSel();
+  document.getElementById('dlg').addEventListener('click', e => {
+    if (e.target === document.getElementById('dlg')) closeDlg();
+  });
+  document.addEventListener('keydown', e => {
+    const diff = document.getElementById('diffDlg');
+    if (diff.classList.contains('on')){
+      if (e.key === 'Escape'){ e.preventDefault(); closeDiff(); }
+      return;
+    }
+    const dlg = document.getElementById('dlg');
+    if (!dlg.classList.contains('on')) return;
+    if (e.key === 'Escape'){ e.preventDefault(); closeDlg(); return; }
+    if (e.key === 'Enter' && e.target && e.target.tagName === 'INPUT'){
+      e.preventDefault();
+      const ok = document.getElementById('dlgOk');
+      if (dlgOnOk){
+        const err = dlgOnOk();
+        if (err) document.getElementById('dlgErr').textContent = err;
+        else closeDlg();
+      } else {
+        ok.click();
+      }
+    }
+  });
+  document.getElementById('dlgOk').addEventListener('click', () => {
+    if (!dlgOnOk) return closeDlg();
+    const err = dlgOnOk();
+    if (err) document.getElementById('dlgErr').textContent = err;
+    else closeDlg();
+  });
 });
 </script>
 </body>
