@@ -20,6 +20,8 @@ RUN pip install --no-cache-dir --upgrade pip \
     && pip install --no-cache-dir .
 
 COPY app ./app
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod +x /usr/local/bin/docker-entrypoint.sh
 
-# 启动前执行迁移（数据库未就绪时跳过，服务降级启动；正式部署可用 depends_on 保证顺序）
-CMD ["sh", "-c", "python -m alembic upgrade head || true; uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+# 启动脚本先修正挂载进来的 SSH 配置属主，再执行迁移并启动服务
+CMD ["sh", "/usr/local/bin/docker-entrypoint.sh"]

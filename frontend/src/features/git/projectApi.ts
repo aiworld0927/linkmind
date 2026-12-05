@@ -3,7 +3,10 @@
  *
  * 与 `api.ts` 中「知识仓库注册表」接口并存：
  * - 知识仓库：/git/repos/*，用于脑图导入与徽标；
- * - 当前工程：/git/project/*，直接操作 LinkMind 工程目录。
+ * - 当前工程：/git/project/*，操作当前脑图绑定的磁盘目录。
+ *
+ * `createProjectGitApi(project)` 会把目录作为 `project` 查询参数带给后端，
+ * 相对路径按知识库根目录解析，从而让 Git 管理跟随当前脑图项目。
  */
 import { json, request } from '@/utils/http';
 import type { ApiResult } from '@/utils/http';
@@ -23,108 +26,127 @@ export interface GitRemoteTestResult {
   heads: number;
 }
 
-export const projectGitApi = {
-  detect(): Promise<ApiResult<GitProjectDetect>> {
-    return request<GitProjectDetect>('/git/project/detect');
-  },
+function withProject(url: string, project?: string | null): string {
+  if (!project) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}project=${encodeURIComponent(project)}`;
+}
 
-  status(): Promise<ApiResult<GitProjectStatus>> {
-    return request<GitProjectStatus>('/git/project/status');
-  },
+export function createProjectGitApi(project?: string | null) {
+  const url = (path: string): string => withProject(path, project);
 
-  init(payload: GitProjectInitPayload): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>('/git/project/init', json('POST', payload));
-  },
+  return {
+    detect(): Promise<ApiResult<GitProjectDetect>> {
+      return request<GitProjectDetect>(url('/git/project/detect'));
+    },
 
-  setRemote(url: string): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>('/git/project/remote', json('PUT', { url }));
-  },
+    status(): Promise<ApiResult<GitProjectStatus>> {
+      return request<GitProjectStatus>(url('/git/project/status'));
+    },
 
-  testRemote(): Promise<ApiResult<GitRemoteTestResult>> {
-    return request<GitRemoteTestResult>('/git/project/remote/test', json('POST'));
-  },
+    init(payload: GitProjectInitPayload): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(url('/git/project/init'), json('POST', payload));
+    },
 
-  branches(): Promise<ApiResult<GitBranches>> {
-    return request<GitBranches>('/git/project/branches');
-  },
+    setRemote(remoteUrl: string): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(url('/git/project/remote'), json('PUT', { url: remoteUrl }));
+    },
 
-  createBranch(name: string, base?: string): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>('/git/project/branches', json('POST', { name, base }));
-  },
+    testRemote(): Promise<ApiResult<GitRemoteTestResult>> {
+      return request<GitRemoteTestResult>(url('/git/project/remote/test'), json('POST'));
+    },
 
-  switchBranch(name: string): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>(
-      '/git/project/branches/switch',
-      json('POST', { name }),
-    );
-  },
+    branches(): Promise<ApiResult<GitBranches>> {
+      return request<GitBranches>(url('/git/project/branches'));
+    },
 
-  mergeBranch(name: string): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>(
-      '/git/project/branches/merge',
-      json('POST', { name }),
-    );
-  },
+    createBranch(
+      name: string,
+      base?: string,
+      checkout = true,
+    ): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(
+        url('/git/project/branches'),
+        json('POST', { name, base, checkout }),
+      );
+    },
 
-  deleteBranch(name: string): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>(
-      '/git/project/branches/delete',
-      json('POST', { name }),
-    );
-  },
+    switchBranch(name: string): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(
+        url('/git/project/branches/switch'),
+        json('POST', { name }),
+      );
+    },
 
-  stage(paths: string[]): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>('/git/project/stage', json('POST', { paths }));
-  },
+    mergeBranch(name: string): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(
+        url('/git/project/branches/merge'),
+        json('POST', { name }),
+      );
+    },
 
-  unstage(paths: string[]): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>('/git/project/unstage', json('POST', { paths }));
-  },
+    deleteBranch(name: string): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(
+        url('/git/project/branches/delete'),
+        json('POST', { name }),
+      );
+    },
 
-  commit(
-    message: string,
-    paths: string[] | null,
-    all: boolean,
-  ): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>(
-      '/git/project/commit',
-      json('POST', { message, paths, all }),
-    );
-  },
+    stage(paths: string[]): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(url('/git/project/stage'), json('POST', { paths }));
+    },
 
-  fetch(): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>('/git/project/fetch', json('POST'));
-  },
+    unstage(paths: string[]): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(url('/git/project/unstage'), json('POST', { paths }));
+    },
 
-  pull(): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>('/git/project/pull', json('POST'));
-  },
+    commit(
+      message: string,
+      paths: string[] | null,
+      all: boolean,
+    ): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(
+        url('/git/project/commit'),
+        json('POST', { message, paths, all }),
+      );
+    },
 
-  push(): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>('/git/project/push', json('POST'));
-  },
+    fetch(): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(url('/git/project/fetch'), json('POST'));
+    },
 
-  diff(path: string, staged = false): Promise<ApiResult<GitDiff>> {
-    const qs = new URLSearchParams({ path, staged: String(staged) });
-    return request<GitDiff>(`/git/project/diff?${qs.toString()}`);
-  },
+    pull(): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(url('/git/project/pull'), json('POST'));
+    },
 
-  resolveConflict(
-    path: string,
-    strategy: ResolveStrategy,
-    content?: string,
-  ): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>(
-      '/git/project/conflicts/resolve',
-      json('POST', { path, strategy, content }),
-    );
-  },
+    push(): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(url('/git/project/push'), json('POST'));
+    },
 
-  continueMerge(): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>('/git/project/merge/continue', json('POST'));
-  },
+    diff(filePath: string, staged = false): Promise<ApiResult<GitDiff>> {
+      const qs = new URLSearchParams({ path: filePath, staged: String(staged) });
+      return request<GitDiff>(url(`/git/project/diff?${qs.toString()}`));
+    },
 
-  abortMerge(): Promise<ApiResult<GitProjectAction>> {
-    return request<GitProjectAction>('/git/project/merge/abort', json('POST'));
-  },
-};
+    resolveConflict(
+      filePath: string,
+      strategy: ResolveStrategy,
+      content?: string,
+    ): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(
+        url('/git/project/conflicts/resolve'),
+        json('POST', { path: filePath, strategy, content }),
+      );
+    },
+
+    continueMerge(): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(url('/git/project/merge/continue'), json('POST'));
+    },
+
+    abortMerge(): Promise<ApiResult<GitProjectAction>> {
+      return request<GitProjectAction>(url('/git/project/merge/abort'), json('POST'));
+    },
+  };
+}
+
+export const projectGitApi = createProjectGitApi(null);

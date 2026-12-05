@@ -206,64 +206,84 @@ async def repo_actions(
 
 
 @git_router.get("/project/detect", response_model=ApiResponse[GitProjectDetectOut])
-async def project_detect(_user=Depends(get_current_user)):
+async def project_detect(
+    project: str | None = Query(default=None, max_length=1024),
+    _user=Depends(get_current_user),
+):
     """P-1 识别当前工程目录 / 父级目录是否为 Git 仓库。"""
-    return ok(await ProjectGitService.detect())
+    return ok(await ProjectGitService.detect(project))
 
 
 @git_router.get("/project/status", response_model=ApiResponse[GitProjectStatusOut])
-async def project_status(_user=Depends(get_current_user)):
+async def project_status(
+    project: str | None = Query(default=None, max_length=1024),
+    _user=Depends(get_current_user),
+):
     """P-2 工程 Git 工作台快照（状态、分支、冲突、历史、差异统计）。"""
-    return ok(await ProjectGitService.status())
+    return ok(await ProjectGitService.status(project))
 
 
 @git_router.post("/project/init", response_model=ApiResponse[GitProjectActionOut])
 async def project_init(
     payload: GitProjectInitIn,
+    project: str | None = Query(default=None, max_length=1024),
     _user=Depends(get_current_user),
 ):
     """P-3 一键初始化当前工程仓库。"""
-    result = await ProjectGitService.init(payload)
+    result = await ProjectGitService.init(payload, project)
     return ok(result, msg=result.message)
 
 
 @git_router.get("/project/remote", response_model=ApiResponse[GitRemoteOut])
-async def project_remote(_user=Depends(get_current_user)):
+async def project_remote(
+    project: str | None = Query(default=None, max_length=1024),
+    _user=Depends(get_current_user),
+):
     """P-4 查看 origin 远程地址。"""
-    status = await ProjectGitService.status()
+    status = await ProjectGitService.status(project)
     return ok(GitRemoteOut(url=status.remote))
 
 
 @git_router.put("/project/remote", response_model=ApiResponse[GitProjectActionOut])
 async def project_set_remote(
     payload: GitRemoteIn,
+    project: str | None = Query(default=None, max_length=1024),
     _user=Depends(get_current_user),
 ):
     """P-5 修改 origin 远程地址。"""
-    result = await ProjectGitService.set_remote(payload.url)
+    result = await ProjectGitService.set_remote(payload.url, project)
     return ok(result, msg=result.message)
 
 
 @git_router.post("/project/remote/test", response_model=ApiResponse[GitRemoteTestOut])
-async def project_test_remote(_user=Depends(get_current_user)):
+async def project_test_remote(
+    project: str | None = Query(default=None, max_length=1024),
+    _user=Depends(get_current_user),
+):
     """P-6 测试远程连通性（git ls-remote）。"""
-    return ok(await ProjectGitService.test_remote())
+    return ok(await ProjectGitService.test_remote(project))
 
 
 @git_router.get("/project/branches", response_model=ApiResponse[GitBranchesOut])
-async def project_branches(_user=Depends(get_current_user)):
+async def project_branches(
+    project: str | None = Query(default=None, max_length=1024),
+    _user=Depends(get_current_user),
+):
     """P-7 查询本地 / 远程分支。"""
-    status = await ProjectGitService.status()
+    status = await ProjectGitService.status(project)
     return ok(status.branches)
 
 
 @git_router.post("/project/branches", response_model=ApiResponse[GitProjectActionOut])
 async def project_create_branch(
     payload: GitBranchCreateIn,
+    project: str | None = Query(default=None, max_length=1024),
     _user=Depends(get_current_user),
 ):
     """P-8 新建分支。"""
-    result = await ProjectGitService.create_branch(payload.name, payload.base)
+    result = await ProjectGitService.create_branch(
+        payload.name, payload.base, project, payload.checkout
+    )
     return ok(result, msg=result.message)
 
 
@@ -272,10 +292,11 @@ async def project_create_branch(
 )
 async def project_switch_branch(
     payload: GitBranchRefIn,
+    project: str | None = Query(default=None, max_length=1024),
     _user=Depends(get_current_user),
 ):
     """P-9 切换分支。"""
-    result = await ProjectGitService.switch_branch(payload.name)
+    result = await ProjectGitService.switch_branch(payload.name, project)
     return ok(result, msg=result.message)
 
 
@@ -284,10 +305,11 @@ async def project_switch_branch(
 )
 async def project_merge_branch(
     payload: GitBranchRefIn,
+    project: str | None = Query(default=None, max_length=1024),
     _user=Depends(get_current_user),
 ):
     """P-10 合并分支到当前分支。"""
-    result = await ProjectGitService.merge_branch(payload.name)
+    result = await ProjectGitService.merge_branch(payload.name, project)
     return ok(result, msg=result.message)
 
 
@@ -296,61 +318,74 @@ async def project_merge_branch(
 )
 async def project_delete_branch(
     payload: GitBranchRefIn,
+    project: str | None = Query(default=None, max_length=1024),
     _user=Depends(get_current_user),
 ):
     """P-11 删除本地分支。"""
-    result = await ProjectGitService.delete_branch(payload.name)
+    result = await ProjectGitService.delete_branch(payload.name, project)
     return ok(result, msg=result.message)
 
 
 @git_router.post("/project/stage", response_model=ApiResponse[GitProjectActionOut])
 async def project_stage(
     payload: GitStageIn,
+    project: str | None = Query(default=None, max_length=1024),
     _user=Depends(get_current_user),
 ):
     """P-12 暂存文件。"""
-    result = await ProjectGitService.stage(payload.paths)
+    result = await ProjectGitService.stage(payload.paths, project)
     return ok(result, msg=result.message)
 
 
 @git_router.post("/project/unstage", response_model=ApiResponse[GitProjectActionOut])
 async def project_unstage(
     payload: GitStageIn,
+    project: str | None = Query(default=None, max_length=1024),
     _user=Depends(get_current_user),
 ):
     """P-13 取消暂存。"""
-    result = await ProjectGitService.unstage(payload.paths)
+    result = await ProjectGitService.unstage(payload.paths, project)
     return ok(result, msg=result.message)
 
 
 @git_router.post("/project/commit", response_model=ApiResponse[GitProjectActionOut])
 async def project_commit(
     payload: GitProjectCommitIn,
+    project: str | None = Query(default=None, max_length=1024),
     _user=Depends(get_current_user),
 ):
     """P-14 提交变更。"""
-    result = await ProjectGitService.commit(payload.message, payload.paths, payload.all)
+    result = await ProjectGitService.commit(payload.message, payload.paths, payload.all, project)
     return ok(result, msg=result.message)
 
 
 @git_router.post("/project/fetch", response_model=ApiResponse[GitProjectActionOut])
-async def project_fetch(_user=Depends(get_current_user)):
+async def project_fetch(
+    project: str | None = Query(default=None, max_length=1024),
+    _user=Depends(get_current_user),
+):
     """P-15 获取远程更新。"""
-    result = await ProjectGitService.fetch()
+    result = await ProjectGitService.fetch(project)
     return ok(result, msg=result.message)
 
 
 @git_router.post("/project/pull", response_model=ApiResponse[GitProjectActionOut])
-async def project_pull(_user=Depends(get_current_user)):
+async def project_pull(
+    project: str | None = Query(default=None, max_length=1024),
+    _user=Depends(get_current_user),
+):
     """P-16 拉取远程更新。"""
-    result = await ProjectGitService.pull()
+    result = await ProjectGitService.pull(project)
     return ok(result, msg=result.message)
 
 
 @git_router.post("/project/push", response_model=ApiResponse[GitProjectActionOut])
-async def project_push(_user=Depends(get_current_user)):
+async def project_push(
+    project: str | None = Query(default=None, max_length=1024),
+    _user=Depends(get_current_user),
+):
     """P-17 推送本地提交。"""
-    result = await ProjectGitService.push()
+    result = await ProjectGitService.push(project)
     return ok(result, msg=result.message)
 
 
@@ -358,10 +393,11 @@ async def project_push(_user=Depends(get_current_user)):
 async def project_diff(
     path: str = Query(min_length=1, max_length=1024),
     staged: bool = Query(default=False),
+    project: str | None = Query(default=None, max_length=1024),
     _user=Depends(get_current_user),
 ):
     """P-18 查询单文件行级差异。"""
-    return ok(await ProjectGitService.diff(path, staged))
+    return ok(await ProjectGitService.diff(path, staged, project))
 
 
 @git_router.post(
@@ -369,11 +405,12 @@ async def project_diff(
 )
 async def project_resolve_conflict(
     payload: ConflictResolveIn,
+    project: str | None = Query(default=None, max_length=1024),
     _user=Depends(get_current_user),
 ):
     """P-19 解决冲突文件。"""
     result = await ProjectGitService.resolve_conflict(
-        payload.path, payload.strategy, payload.content
+        payload.path, payload.strategy, payload.content, project
     )
     return ok(result, msg=result.message)
 
@@ -381,14 +418,20 @@ async def project_resolve_conflict(
 @git_router.post(
     "/project/merge/continue", response_model=ApiResponse[GitProjectActionOut]
 )
-async def project_continue_merge(_user=Depends(get_current_user)):
+async def project_continue_merge(
+    project: str | None = Query(default=None, max_length=1024),
+    _user=Depends(get_current_user),
+):
     """P-20 继续合并。"""
-    result = await ProjectGitService.continue_merge()
+    result = await ProjectGitService.continue_merge(project)
     return ok(result, msg=result.message)
 
 
 @git_router.post("/project/merge/abort", response_model=ApiResponse[GitProjectActionOut])
-async def project_abort_merge(_user=Depends(get_current_user)):
+async def project_abort_merge(
+    project: str | None = Query(default=None, max_length=1024),
+    _user=Depends(get_current_user),
+):
     """P-21 放弃合并。"""
-    result = await ProjectGitService.abort_merge()
+    result = await ProjectGitService.abort_merge(project)
     return ok(result, msg=result.message)

@@ -96,10 +96,10 @@ services:
       - PYTHONUNBUFFERED=1
     volumes:
       # 挂载目录统一由 deploy/.env 管理，容器内路径统一放在 /app 下
-      - ${KNOWLEDGE_HOST_PATH:-../docs/示例知识库}:${KNOWLEDGE_MOUNT_PATH:-/app/knowledge}
-      - ${AIPAAS_HOST_PATH:-../../aipaas/docs}:${AIPAAS_MOUNT_PATH:-/app/aipaas}
-      # 当前工程目录（默认 = ../demo）需可写，用于真实 Git 操作
-      - ${GIT_PROJECT_HOST_PATH:-../../demo}:${GIT_PROJECT_MOUNT_PATH:-/app/demo}
+      - ${KNOWLEDGE_HOST_PATH:-/home/aipaas/knowledge}:${KNOWLEDGE_MOUNT_PATH:-/app/knowledge}
+      # SSH 免密认证：宿主机 ~/.ssh 只读挂载；启动脚本会复制到 /root/.ssh 并修正属主，
+      # 否则 OpenSSH 会因 bind mount 保留宿主机 uid 而报 Bad owner or permissions
+      - ${SSH_HOST_PATH:-${HOME}/.ssh}:/mnt/host-ssh:ro
     depends_on:
       neo4j:
         condition: service_healthy

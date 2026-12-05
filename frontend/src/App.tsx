@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { HashRouter, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
-import { ConfigProvider } from 'antd';
+import { ConfigProvider, Modal, message } from 'antd';
 import HomePage from '@/pages/HomePage';
 import MindMapPage from '@/pages/MindMapPage';
 import GitPage from '@/pages/GitPage';
@@ -8,6 +8,7 @@ import GitProjectPage from '@/pages/GitProjectPage';
 import NotePage from '@/pages/NotePage';
 import Modals, { confirmSwitchMapMode } from '@/features/mindmap/Modals';
 import { useAppStore } from '@/store';
+import { errorMessage } from '@/utils/http';
 
 /**
  * 顶栏逻辑：根据当前路由 / activeMapId 决定显示 `#homeTools` 还是 `#mapTools`。
@@ -187,9 +188,34 @@ function TopBar(): JSX.Element {
           <button
             className="mini"
             title="查看当前工程的 Git 状态、分支与变更"
-            onClick={() =>
-              navigate(activeMap ? `/git?mapId=${encodeURIComponent(activeMap.id)}` : '/git')
-            }
+            onClick={() => {
+              if (!activeMap) {
+                navigate('/git');
+                return;
+              }
+              const target = `/git?mapId=${encodeURIComponent(activeMap.id)}`;
+              if (activeMap.mode === 'fs') {
+                navigate(target);
+                return;
+              }
+              // Git 管理只能针对磁盘目录：DB 真源先提示并支持一键切换
+              Modal.confirm({
+                title: 'Git 管理需要切换到磁盘真源',
+                content: `「${activeMap.title}」当前是 DB 真源，Git 管理只能作用于磁盘目录。点击「一键切换」会把数据库结构写入磁盘目录并切换为磁盘真源。`,
+                okText: '一键切换',
+                cancelText: '取消',
+                onOk: async () => {
+                  try {
+                    await useAppStore.getState().switchToFs(activeMap.id);
+                    message.success('已切换为磁盘真源');
+                    navigate(target);
+                  } catch (e) {
+                    message.error(errorMessage(e, '切换为磁盘真源失败'));
+                    throw e;
+                  }
+                },
+              });
+            }}
           >
             Git 管理
           </button>

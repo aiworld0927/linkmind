@@ -82,6 +82,8 @@ class GitService:
         env["GIT_AUTHOR_EMAIL"] = self.author_email
         env["GIT_COMMITTER_NAME"] = self.author_name
         env["GIT_COMMITTER_EMAIL"] = self.author_email
+        # 推送/拉取走 SSH 时禁止交互式提问，避免卡在密码或主机指纹确认
+        env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
         return env
 
     def _base_cmd(self) -> list[str]:
@@ -91,6 +93,9 @@ class GitService:
             f"user.name={self.author_name}",
             "-c",
             f"user.email={self.author_email}",
+            # 关闭路径转义，保证 diff --numstat 的路径与 status 一致（中文目录名）
+            "-c",
+            "core.quotepath=false",
         ]
 
     def _run(self, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
@@ -135,7 +140,10 @@ class GitService:
 
     # ------------------------------------------------------------------ 状态
     def status(self) -> GitStatusResult:
-        result = self._run("status", "--porcelain=v1", "-z", "--branch")
+        # untracked-files=all：未跟踪目录展开成具体文件，避免暂存前后展示粒度不一致
+        result = self._run(
+            "status", "--porcelain=v1", "-z", "--branch", "--untracked-files=all"
+        )
         tokens = result.stdout.split("\0")
         branch = ""
         upstream: str | None = None
@@ -337,8 +345,19 @@ class GitService:
         raise BadRequestError(message.splitlines()[-1] if message else "拉取失败")
 
     def push(self) -> str:
-        self._upstream()
-        result = self._run("push", check=False)
+        upstream = self._upstream(required=False)
+        if upstream:
+            result = self._run("push", check=False)
+        else:
+            # 空仓库克隆/本地新建分支时没有上游：自动 push -u 到默认远程并建立跟踪
+            remote = self._default_remote()
+            self._ensure_fetch_refspec(remote)
+            branch = self._run("rev-parse", "--abbrev-ref", "HEAD").stdout.strip()
+            if not branch or branch == "HEAD":
+                raise BadRequestError("当前处于游离 HEAD，请先切换到分支再推送")
+            result = self._run("push", "-u", remote, branch, check=False)
+            if result.returncode == 0:
+                return f"推送完成，已设置上游 {remote}/{branch}"
         if result.returncode == 0:
             return "推送完成"
         message = (result.stderr or result.stdout or "推送失败").strip()
@@ -347,13 +366,33 @@ class GitService:
             raise BadRequestError("远端有新提交，请先拉取")
         raise BadRequestError(last_line)
 
-    def _upstream(self) -> str:
+    def _default_remote(self) -> str:
+        result = self._run("remote")
+        remotes = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        if not remotes:
+            raise BadRequestError("尚未配置远程仓库，请先在「远程」中添加 origin")
+        return "origin" if "origin" in remotes else remotes[0]
+
+    def _ensure_fetch_refspec(self, remote: str) -> None:
+        """空仓库克隆可能没写入 fetch refspec，导致 push -u 后仍没有远程跟踪分支。"""
+        result = self._run("config", "--get-all", f"remote.{remote}.fetch", check=False)
+        if result.returncode != 0 or not result.stdout.strip():
+            self._run(
+                "config",
+                "--add",
+                f"remote.{remote}.fetch",
+                f"+refs/heads/*:refs/remotes/{remote}/*",
+            )
+
+    def _upstream(self, required: bool = True) -> str | None:
         result = self._run(
             "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False
         )
         upstream = result.stdout.strip()
         if result.returncode != 0 or not upstream:
-            raise BadRequestError("当前分支未设置上游分支，请先在仓库中配置")
+            if required:
+                raise BadRequestError("当前分支未设置上游分支，请先在仓库中配置")
+            return None
         return upstream
 
     # ------------------------------------------------------------------ 冲突处理
@@ -458,10 +497,10 @@ class GitService:
     def _branch_role(name: str) -> str:
         if name in ("main", "master"):
             return "main"
-        if name == "develop":
-            return "develop"
         prefix = name.split("/", 1)[0]
-        return prefix if prefix in ("feature", "release", "hotfix") else "other"
+        if prefix in ("develop", "feature", "release", "hotfix"):
+            return prefix
+        return "other"
 
     def branches(self) -> tuple[list[GitBranchOut], list[GitBranchOut]]:
         current = self.status().branch
@@ -523,14 +562,22 @@ class GitService:
             raise BadRequestError("分支名只能包含字母、数字、点、下划线、斜杠和短横线")
         return raw
 
-    def create_branch(self, name: str, base: str | None = None) -> str:
+    def create_branch(
+        self, name: str, base: str | None = None, checkout: bool = True
+    ) -> str:
         branch = self._validate_branch_name(name)
-        if base:
-            base = self._validate_branch_name(base)
-            self._run("checkout", "-b", branch, base)
+        base_name = self._validate_branch_name(base) if base else None
+        if checkout:
+            if base_name:
+                self._run("checkout", "-b", branch, base_name)
+            else:
+                self._run("checkout", "-b", branch)
+            return f"已创建并切换到 {branch}"
+        if base_name:
+            self._run("branch", branch, base_name)
         else:
-            self._run("checkout", "-b", branch)
-        return f"已创建并切换到 {branch}"
+            self._run("branch", branch)
+        return f"已创建分支 {branch}（未切换）"
 
     def switch_branch(self, name: str) -> str:
         branch = self._validate_branch_name(name)

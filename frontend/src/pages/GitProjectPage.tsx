@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { message, Modal } from 'antd';
+import { useLocation } from 'react-router-dom';
 import { ProjectDiffDialog } from '@/features/git/ProjectDiffDialog';
-import { projectGitApi } from '@/features/git/projectApi';
+import { createProjectGitApi } from '@/features/git/projectApi';
+import { useAppStore } from '@/store';
 import { stateMeta } from '@/features/git/labels';
 import type {
   GitBranch,
@@ -40,6 +42,23 @@ const TAB_LABEL: Record<TabKey, string> = {
  * 所有写操作成功后后端返回最新快照，页面一次更新状态、分支、冲突与历史。
  */
 export function GitProjectPage(): JSX.Element {
+  const location = useLocation();
+  const mapId = useMemo(
+    () => new URLSearchParams(location.search).get('mapId'),
+    [location.search],
+  );
+  const maps = useAppStore((s) => s.maps);
+  const currentMap = useMemo(
+    () => (mapId ? maps.find((item) => item.id === mapId) ?? null : null),
+    [maps, mapId],
+  );
+  // 当前脑图绑定的磁盘目录（相对知识库根目录或绝对路径），传给后端作为 Git 工程根目录
+  const projectPath = currentMap?.fs_path ?? null;
+  const api = useMemo(() => createProjectGitApi(projectPath), [projectPath]);
+  const waitingMap = Boolean(mapId) && !currentMap && maps.length === 0;
+  const mapMissing = Boolean(mapId) && !currentMap && maps.length > 0;
+  const noProject = Boolean(mapId) && currentMap !== null && !currentMap.fs_path;
+
   const [status, setStatus] = useState<GitProjectStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -70,7 +89,7 @@ export function GitProjectPage(): JSX.Element {
   const load = useCallback(async (silent = false): Promise<void> => {
     if (!silent) setLoading(true);
     try {
-      const result = await projectGitApi.status();
+      const result = await api.status();
       setStatus(result.data);
       setRemoteUrl(result.data.remote ?? '');
       setError('');
@@ -79,11 +98,12 @@ export function GitProjectPage(): JSX.Element {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [api]);
 
   useEffect(() => {
+    if (waitingMap || mapMissing || noProject) return;
     void load();
-  }, [load]);
+  }, [load, waitingMap, mapMissing, noProject]);
 
   const activeConflict: GitConflict | null = useMemo(
     () => status?.conflicts[selectedConflict] ?? null,
@@ -134,7 +154,7 @@ export function GitProjectPage(): JSX.Element {
     setDiffLoading(true);
     setDiff(null);
     try {
-      const result = await projectGitApi.diff(file.path, file.staged);
+      const result = await api.diff(file.path, file.staged);
       setDiff(result.data);
     } catch (err) {
       message.error(errorMessage(err, '读取文件差异失败'));
@@ -142,7 +162,7 @@ export function GitProjectPage(): JSX.Element {
     } finally {
       setDiffLoading(false);
     }
-  }, []);
+  }, [api]);
 
   const files = status?.files ?? [];
   const pendingFiles = files.filter((file) => !file.conflict);
@@ -166,7 +186,7 @@ export function GitProjectPage(): JSX.Element {
       message.warning('请先勾选文件');
       return;
     }
-    await runAction(() => projectGitApi.stage(paths), '已暂存');
+    await runAction(() => api.stage(paths), '已暂存');
   };
 
   const unstage = async (paths: string[]): Promise<void> => {
@@ -174,7 +194,7 @@ export function GitProjectPage(): JSX.Element {
       message.warning('请先勾选文件');
       return;
     }
-    await runAction(() => projectGitApi.unstage(paths), '已取消暂存');
+    await runAction(() => api.unstage(paths), '已取消暂存');
   };
 
   const doCommit = async (all: boolean): Promise<void> => {
@@ -188,25 +208,28 @@ export function GitProjectPage(): JSX.Element {
       return;
     }
     const ok = await runAction(
-      () => projectGitApi.commit(text, all ? null : checked, all),
+      () => api.commit(text, all ? null : checked, all),
       '提交完成',
     );
     if (ok) setCommitMsg('');
   };
 
-  const doCreateBranch = async (): Promise<void> => {
+  const doCreateBranch = async (checkout = true): Promise<void> => {
     const raw = branchName.trim();
     if (!raw) {
       message.warning('请填写分支名称');
       return;
     }
     const name = raw.includes('/') ? raw : `${branchType}/${raw}`;
-    const ok = await runAction(() => projectGitApi.createBranch(name), `已创建 ${name}`);
+    const ok = await runAction(
+      () => api.createBranch(name, undefined, checkout),
+      checkout ? `已创建并切换到 ${name}` : `已创建分支 ${name}`,
+    );
     if (ok) setBranchName('');
   };
 
   const switchBranch = async (branch: GitBranch): Promise<void> => {
-    await runAction(() => projectGitApi.switchBranch(branch.name), `已切换到 ${branch.name}`);
+    await runAction(() => api.switchBranch(branch.name), `已切换到 ${branch.name}`);
   };
 
   const mergeBranch = (branch: GitBranch): void => {
@@ -217,7 +240,7 @@ export function GitProjectPage(): JSX.Element {
       cancelText: '取消',
       onOk: async () => {
         await runAction(
-          () => projectGitApi.mergeBranch(branch.name),
+          () => api.mergeBranch(branch.name),
           `已合并 ${branch.name}`,
         );
       },
@@ -233,7 +256,7 @@ export function GitProjectPage(): JSX.Element {
       cancelText: '取消',
       onOk: async () => {
         await runAction(
-          () => projectGitApi.deleteBranch(branch.name),
+          () => api.deleteBranch(branch.name),
           `已删除 ${branch.name}`,
         );
       },
@@ -245,7 +268,7 @@ export function GitProjectPage(): JSX.Element {
       ? branch.name.slice(branch.name.indexOf('/') + 1)
       : branch.name;
     await runAction(
-      () => projectGitApi.createBranch(localName, branch.name),
+      () => api.createBranch(localName, branch.name),
       `已检出 ${branch.name}`,
     );
   };
@@ -256,12 +279,12 @@ export function GitProjectPage(): JSX.Element {
       message.warning('远程地址不能为空');
       return;
     }
-    await runAction(() => projectGitApi.setRemote(url), '远程地址已更新');
+    await runAction(() => api.setRemote(url), '远程地址已更新');
   };
 
   const testRemote = async (): Promise<void> => {
     try {
-      const result = await projectGitApi.testRemote();
+      const result = await api.testRemote();
       setRemoteTest(result.data.message);
       if (result.data.ok) message.success(result.data.message);
       else message.error(result.data.message);
@@ -278,7 +301,7 @@ export function GitProjectPage(): JSX.Element {
     }
     await runAction(
       () =>
-        projectGitApi.resolveConflict(
+        api.resolveConflict(
           activeConflict.path,
           strategy,
           strategy === 'content' ? conflictContent : undefined,
@@ -288,7 +311,7 @@ export function GitProjectPage(): JSX.Element {
   };
 
   const continueMerge = async (): Promise<void> => {
-    await runAction(projectGitApi.continueMerge, '合并完成');
+    await runAction(api.continueMerge, '合并完成');
   };
 
   const abortMerge = (): void => {
@@ -299,7 +322,7 @@ export function GitProjectPage(): JSX.Element {
       okButtonProps: { danger: true },
       cancelText: '取消',
       onOk: async () => {
-        await runAction(projectGitApi.abortMerge, '已放弃合并');
+        await runAction(api.abortMerge, '已放弃合并');
       },
     });
   };
@@ -311,6 +334,30 @@ export function GitProjectPage(): JSX.Element {
     conflicts: conflictCount,
     flow: null,
   };
+
+  if (waitingMap) {
+    return (
+      <div className="gp-page">
+        <div id="wrap">
+          <div className="empty-state">正在加载当前脑图…</div>
+        </div>
+      </div>
+    );
+  }
+
+  if (mapMissing || noProject) {
+    return (
+      <div className="gp-page">
+        <div id="wrap">
+          <div className="empty-state" role="alert" style={{ color: '#b91c1c' }}>
+            {mapMissing
+              ? '未找到当前脑图，无法确定 Git 工程目录。'
+              : '当前脑图未绑定磁盘目录（DB 真源），无法进行 Git 管理。'}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (loading && !status) {
     return (
@@ -346,7 +393,11 @@ export function GitProjectPage(): JSX.Element {
       <section className="card">
         <h3>
           工程 Git 识别
-          <span>优先检测当前工程目录，未命中时检查上一级父目录</span>
+          <span>
+            {detect?.project_is_repo
+              ? '已识别当前目录为 Git 仓库，无需检查上级目录'
+              : '优先检测当前工程目录，未命中时检查上一级父目录'}
+          </span>
         </h3>
         <div className="gp-detect">
           <div className="gp-detect-row">
@@ -367,16 +418,18 @@ export function GitProjectPage(): JSX.Element {
                 {detect?.project_is_repo ? '已找到' : '未找到'}
               </span>
             </div>
-            <div className="gp-scan-item">
-              <span className={`gp-dot ${detect?.parent_is_repo ? 'ok' : 'no'}`}>
-                {detect?.parent_is_repo ? '✓' : '×'}
-              </span>
-              父级目录 .git
-              <span className="path">{detect?.parent_path}/.git</span>
-              <span className={`git-badge ${detect?.parent_is_repo ? 'g-added' : 'g-untracked'}`}>
-                {detect?.parent_is_repo ? '已找到' : '未找到'}
-              </span>
-            </div>
+            {!detect?.project_is_repo && (
+              <div className="gp-scan-item">
+                <span className={`gp-dot ${detect?.parent_is_repo ? 'ok' : 'no'}`}>
+                  {detect?.parent_is_repo ? '✓' : '×'}
+                </span>
+                父级目录 .git
+                <span className="path">{detect?.parent_path}/.git</span>
+                <span className={`git-badge ${detect?.parent_is_repo ? 'g-added' : 'g-untracked'}`}>
+                  {detect?.parent_is_repo ? '已找到' : '未找到'}
+                </span>
+              </div>
+            )}
           </div>
           <div
             className={`gp-result ${
@@ -457,7 +510,7 @@ export function GitProjectPage(): JSX.Element {
               onClick={() =>
                 void runAction(
                   () =>
-                    projectGitApi.init({
+                    api.init({
                       default_branch: initBranch,
                       remote_url: initRemote.trim() || null,
                       create_gitignore: initIgnore,
@@ -478,30 +531,49 @@ export function GitProjectPage(): JSX.Element {
         <>
           <section className="card">
             <div className="gp-repo-summary">
-              <span className="gp-branch-pill">
+              <span className="gp-branch-pill" title="当前分支">
                 <span className="sw" />
                 {status.branch || 'HEAD'}
               </span>
+              {status.branches.local.some((branch) => !branch.current) && (
+                <span className="gp-branch-switch">
+                  <span className="gp-branch-switch-label">快速切换</span>
+                  {status.branches.local
+                    .filter((branch) => !branch.current)
+                    .map((branch) => (
+                      <button
+                        key={branch.name}
+                        type="button"
+                        className="gp-branch-chip"
+                        disabled={busy || status.merging}
+                        title={`切换到 ${branch.name}`}
+                        onClick={() => void switchBranch(branch)}
+                      >
+                        {branch.name}
+                      </button>
+                    ))}
+                </span>
+              )}
               <span className="gp-repo-root">仓库根目录：{detect?.repo_root}</span>
               <span style={{ flex: 1 }} />
               <button
                 className="mini"
                 disabled={busy}
-                onClick={() => void runAction(projectGitApi.fetch, 'fetch 完成')}
+                onClick={() => void runAction(api.fetch, 'fetch 完成')}
               >
                 fetch
               </button>
               <button
                 className="mini"
                 disabled={busy || status.merging}
-                onClick={() => void runAction(projectGitApi.pull, '拉取完成')}
+                onClick={() => void runAction(api.pull, '拉取完成')}
               >
                 拉取
               </button>
               <button
                 className="mini primary"
                 disabled={busy || status.merging}
-                onClick={() => void runAction(projectGitApi.push, '推送完成')}
+                onClick={() => void runAction(api.push, '推送完成')}
               >
                 推送
               </button>
@@ -515,11 +587,17 @@ export function GitProjectPage(): JSX.Element {
               <span>
                 上游 <b>{status.upstream || '未设置'}</b>
               </span>
-              <span className={status.ahead ? 'good' : ''}>
-                领先 <b>{status.ahead}</b>
+              <span
+                className={status.ahead ? 'good' : ''}
+                title="本地领先上游的提交数，推送后清零"
+              >
+                待推送 <b>{status.ahead}</b> 个提交
               </span>
-              <span className={status.behind ? 'bad' : ''}>
-                落后 <b>{status.behind}</b>
+              <span
+                className={status.behind ? 'bad' : ''}
+                title="上游领先本地的提交数；点击 fetch 更新远程状态后再拉取"
+              >
+                待拉取 <b>{status.behind}</b> 个提交
               </span>
               <span>
                 已暂存 <b>{counts?.staged ?? 0}</b>
@@ -698,6 +776,7 @@ export function GitProjectPage(): JSX.Element {
               </div>
               <div className="gp-create-branch">
                 <select value={branchType} onChange={(e) => setBranchType(e.target.value)}>
+                  <option value="main">main</option>
                   <option value="feature">feature</option>
                   <option value="release">release</option>
                   <option value="hotfix">hotfix</option>
@@ -714,6 +793,9 @@ export function GitProjectPage(): JSX.Element {
                     }
                   }}
                 />
+                <button className="mini" disabled={busy} onClick={() => void doCreateBranch(false)}>
+                  新建分支
+                </button>
                 <button className="mini primary" disabled={busy} onClick={() => void doCreateBranch()}>
                   新建并切换
                 </button>

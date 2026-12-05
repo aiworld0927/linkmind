@@ -576,12 +576,13 @@ function PickerModal(): JSX.Element {
   const modal = useAppStore((s) => s.modal);
   const closeModal = useAppStore((s) => s.closeModal);
   const importMap = useAppStore((s) => s.importMap);
+  const importGit = useAppStore((s) => s.importGit);
   const importText = useAppStore((s) => s.importText);
 
   const isOpen = modal?.kind === 'picker';
 
-  /** 导入通道：磁盘真源（扫描服务器目录）/ DB真源模式（TXT 大纲落库） */
-  const [tab, setTab] = useState<'dir' | 'txt'>('dir');
+  /** 导入通道：磁盘真源（扫描服务器目录）/ Git 仓库克隆 / DB真源模式（TXT 大纲落库） */
+  const [tab, setTab] = useState<'dir' | 'txt' | 'git'>('dir');
 
   const [state, setState] = useState<PickerState>({
     listing: null,
@@ -603,6 +604,9 @@ function PickerModal(): JSX.Element {
     content: '',
     fileName: '',
   });
+
+  /** Git 地址导入页签状态 */
+  const [git, setGit] = useState({ url: '', branch: '', name: '' });
 
   /** 读取指定目录（path 相对 root；root 为空 = KNOWLEDGE_ROOT，custom 标记是否自定义根） */
   const loadDir = async (
@@ -676,6 +680,7 @@ function PickerModal(): JSX.Element {
       opened: [],
     });
     setTxt({ content: '', fileName: '' });
+    setGit({ url: '', branch: '', name: '' });
     void loadDir('');
   }, [isOpen]);
 
@@ -698,6 +703,26 @@ function PickerModal(): JSX.Element {
     setState((s) => ({ ...s, importing: true, err: '', confirmForce: null }));
     try {
       await importText({ content: txt.content });
+      closeModal();
+    } catch (e) {
+      setState((s) => ({ ...s, importing: false, err: errorMessage(e, '导入失败') }));
+    }
+  };
+
+  /** Git 仓库导入：后端 clone --depth 1 到 KNOWLEDGE_ROOT 并注册为磁盘真源地图 */
+  const doImportGit = async (): Promise<void> => {
+    const url = git.url.trim();
+    if (!url) {
+      setState((s) => ({ ...s, err: '请填写 Git 仓库地址' }));
+      return;
+    }
+    setState((s) => ({ ...s, importing: true, err: '', confirmForce: null }));
+    try {
+      await importGit({
+        url,
+        branch: git.branch.trim() || null,
+        name: git.name.trim() || null,
+      });
       closeModal();
     } catch (e) {
       setState((s) => ({ ...s, importing: false, err: errorMessage(e, '导入失败') }));
@@ -761,6 +786,13 @@ function PickerModal(): JSX.Element {
             disabled={importing}
           >
             DB真源模式
+          </button>
+          <button
+            className={`mini ${tab === 'git' ? 'primary' : ''}`}
+            onClick={() => setTab('git')}
+            disabled={importing}
+          >
+            Git 仓库
           </button>
         </div>
 
@@ -881,6 +913,57 @@ function PickerModal(): JSX.Element {
               )}
             </div>
           </>
+        ) : tab === 'git' ? (
+          <>
+            <div className="pk-path">
+              <span>支持 http(s) / ssh / git 协议；私有仓库需容器内已配置对应凭据</span>
+            </div>
+            <div className="pk-list pk-txt">
+              <div className="pk-field">
+                <label>
+                  仓库地址
+                  <em>例如 https://github.com/team/linkmind.git</em>
+                </label>
+                <input
+                  className="pk-input"
+                  value={git.url}
+                  placeholder="https://github.com/team/linkmind.git"
+                  onChange={(e) => setGit((s) => ({ ...s, url: e.target.value }))}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && !e.nativeEvent.isComposing) void doImportGit();
+                  }}
+                  spellCheck={false}
+                />
+              </div>
+              <div className="pk-field">
+                <label>
+                  分支
+                  <em>留空 = 仓库默认分支</em>
+                </label>
+                <input
+                  className="pk-input"
+                  value={git.branch}
+                  placeholder="main"
+                  onChange={(e) => setGit((s) => ({ ...s, branch: e.target.value }))}
+                  spellCheck={false}
+                />
+              </div>
+              <div className="pk-field">
+                <label>
+                  目录名
+                  <em>留空 = 取仓库名，最长 30 字符</em>
+                </label>
+                <input
+                  className="pk-input"
+                  value={git.name}
+                  placeholder="导入后的目录名"
+                  maxLength={30}
+                  onChange={(e) => setGit((s) => ({ ...s, name: e.target.value }))}
+                  spellCheck={false}
+                />
+              </div>
+            </div>
+          </>
         ) : (
           <>
             <div className="pk-path">
@@ -939,7 +1022,12 @@ function PickerModal(): JSX.Element {
 
         <div className="pk-ft">
           <span className={`pk-tip ${err || confirmForce ? 'err' : ''}`}>
-            {tab === 'txt'
+            {tab === 'git'
+              ? err ||
+                (git.url.trim()
+                  ? '将执行 git clone --depth 1 到 KNOWLEDGE_ROOT，并注册为磁盘真源地图'
+                  : '填写 Git 仓库地址后克隆导入')
+              : tab === 'txt'
               ? err ||
                 (txt.content.trim()
                   ? `共 ${txt.content.split('\n').filter((l) => l.trim()).length} 行文本，节点数由缩进层级决定`
@@ -957,7 +1045,20 @@ function PickerModal(): JSX.Element {
                       : `将把「${listing.name}」作为知识地图，含 ${listing.mdCount} 篇文档`}
           </span>
           <span style={{ flex: 1 }} />
-          {tab === 'txt' ? (
+          {tab === 'git' ? (
+            <>
+              <button className="mini" onClick={closeModal} disabled={importing}>
+                取消
+              </button>
+              <button
+                className="mini primary"
+                onClick={() => void doImportGit()}
+                disabled={importing || !git.url.trim()}
+              >
+                {importing ? '克隆中…' : '克隆并导入'}
+              </button>
+            </>
+          ) : tab === 'txt' ? (
             <>
               <button className="mini" onClick={closeModal} disabled={importing}>
                 取消

@@ -213,6 +213,7 @@ class GitProjectCommitIn(BaseModel):
 class GitBranchCreateIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     base: str | None = Field(default=None, max_length=120)
+    checkout: bool = True  # 创建后是否立即切换过去
 
 
 class GitBranchRefIn(BaseModel):

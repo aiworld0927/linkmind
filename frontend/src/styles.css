@@ -910,7 +910,8 @@ button.mini.wide:disabled {
 
 /* ========= 右侧属性抽屉 ========= */
 #side {
-  position: fixed;
+  /* 相对脑图内容区定位，避免 fixed 从视口顶部开始而覆盖上方导航栏 */
+  position: absolute;
   top: 0;
   right: 0;
   bottom: 0;
@@ -2135,6 +2136,34 @@ table.files tr:hover td {
   height: 7px;
   border-radius: 50%;
   background: #1d4ed8;
+}
+.gp-branch-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.gp-branch-switch-label {
+  font-size: 11.5px;
+  color: #8a94a6;
+}
+.gp-branch-chip {
+  font-family: inherit;
+  font-size: 11.5px;
+  color: #4a5568;
+  background: #fff;
+  border: 1px solid #d7dee8;
+  border-radius: 6px;
+  padding: 2px 8px;
+  cursor: pointer;
+}
+.gp-branch-chip:hover:not(:disabled) {
+  border-color: #1d4ed8;
+  color: #1d4ed8;
+}
+.gp-branch-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 .gp-repo-root {
   font-size: 12px;

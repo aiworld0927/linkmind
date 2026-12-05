@@ -1,6 +1,8 @@
 """模块 F：文档内容编辑模式路由（F-1/F-2 + 新增 PUT /docs/write）。"""
 
+import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,7 @@ from app.api.v1.mindmap.service.common import (
 )
 from app.api.v1.mindmap.schemas.maps import (
     MapExportOut,
+    MapImportGitIn,
     MapImportIn,
     MapOut,
     MapSummaryOut,
@@ -564,6 +567,147 @@ class MapsService:
         await self.session.commit()
         return await self.get_tree(map_row.id)
 
+    # ========================================================= C-23 Git 仓库导入
+
+    @staticmethod
+    def _repo_name_from_url(url: str) -> str:
+        cleaned = url.strip().rstrip("/")
+        if cleaned.endswith(".git"):
+            cleaned = cleaned[:-4]
+        return re.split(r"[/:]", cleaned)[-1] or "导入仓库"
+
+    @staticmethod
+    def _friendly_clone_error(raw: str) -> str:
+        """把 git clone 的英文错误转成可读的提示，并保留关键原始输出。"""
+        if not raw:
+            return "克隆失败"
+        lowered = raw.lower()
+        tail = "\n".join(raw.splitlines()[-6:])[:600]
+        if "bad owner or permissions" in lowered:
+            hint = "SSH 配置属主/权限不合法，OpenSSH 拒绝读取 ~/.ssh/config，请检查容器内 /root/.ssh"
+        if any(
+            k in lowered
+            for k in ("permission denied", "authentication failed", "could not read username")
+        ):
+            hint = (
+                "仓库认证失败：请确认 SSH 免密已配置（宿主机 ~/.ssh 映射到容器 /root/.ssh），"
+                "或使用带 Token 的 https 地址"
+            )
+        elif any(
+            k in lowered
+            for k in (
+                "could not resolve host",
+                "connection refused",
+                "connection timed out",
+                "operation timed out",
+                "failed to connect",
+            )
+        ):
+            hint = "无法连接仓库服务器，请检查网络与仓库地址"
+        elif any(
+            k in lowered
+            for k in (
+                "repository not found",
+                "could not read from remote repository",
+                "and the repository exists",
+                "not found",
+            )
+        ):
+            hint = "仓库不存在或没有访问权限，请检查仓库地址与凭据"
+        else:
+            hint = "克隆失败"
+        return f"{hint}。原始错误：{tail}"
+
+    async def import_git(self, payload: MapImportGitIn) -> MapOut:
+        """从 Git 地址克隆到 KNOWLEDGE_ROOT 并注册为磁盘真源地图。"""
+        url = (payload.url or "").strip()
+        if not url:
+            raise BadRequestError("请填写 Git 仓库地址")
+        if url.startswith("-") or not re.match(r"^(https?://|ssh://|git://|git@)", url):
+            raise BadRequestError("仅支持 http(s) / ssh / git 协议的仓库地址")
+
+        # SSH 克隆必须有免密私钥，否则 ssh 交互式等待密码/主机确认，最终表现为超时
+        is_ssh = url.startswith(("git@", "ssh://"))
+        if is_ssh:
+            ssh_dir = Path.home() / ".ssh"
+            has_key = (
+                any(
+                    p.is_file() and not p.name.endswith(".pub")
+                    for p in ssh_dir.glob("id_*")
+                )
+                if ssh_dir.is_dir()
+                else False
+            )
+            if not has_key and not os.environ.get("SSH_AUTH_SOCK"):
+                raise BadRequestError(
+                    "未配置 SSH 免密认证：请把宿主机 ~/.ssh 映射到容器 /root/.ssh"
+                    "（含私钥、config、known_hosts），或改用带 Token 的 https 地址"
+                )
+
+        base_name = (payload.name or "").strip() or self._repo_name_from_url(url)
+        name = self._sanitize_fs_name(base_name)[:30]
+        if name in (".", ".."):
+            raise BadRequestError("目录名不合法")
+        if await self.repo.get_map_by_title(name):
+            raise BadRequestError("已存在同名地图")
+
+        full = _abs(name)
+        if full.exists():
+            raise BadRequestError(f"目标目录已存在：{name}")
+
+        branch = (payload.branch or "").strip()
+        if branch.startswith("-"):
+            raise BadRequestError("分支名不合法")
+
+        cmd = ["git", "clone", "--depth", "1"]
+        if branch:
+            cmd += ["--branch", branch]
+        cmd += ["--", url, str(full)]
+
+        env = os.environ.copy()
+        env["GIT_TERMINAL_PROMPT"] = "0"
+        if is_ssh:
+            # 禁止交互式提问；新主机指纹自动写入 known_hosts，避免卡在确认环节
+            env["GIT_SSH_COMMAND"] = "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new"
+        try:
+            result = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                timeout=settings.GIT_OPERATION_TIMEOUT,
+                env=env,
+                shell=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            import shutil as _shutil
+
+            _shutil.rmtree(full, ignore_errors=True)
+            raise BadRequestError(
+                f"克隆超时（>{settings.GIT_OPERATION_TIMEOUT}s）"
+            ) from exc
+        except FileNotFoundError as exc:
+            raise BadRequestError("服务器未安装 git") from exc
+
+        if result.returncode != 0:
+            import shutil as _shutil
+
+            _shutil.rmtree(full, ignore_errors=True)
+            raw = (result.stderr or result.stdout or "").strip()
+            raise BadRequestError(self._friendly_clone_error(raw))
+
+        try:
+            map_row = await self.repo.create_map(
+                title=name, desc=payload.desc or "", mode="fs", fs_path=name
+            )
+            await self.session.commit()
+        except Exception:
+            import shutil as _shutil
+
+            _shutil.rmtree(full, ignore_errors=True)
+            raise
+        return await self.get_tree(map_row.id)
+
     # ========================================================= C-18 TXT 大纲导入
 
     async def import_text(self, payload) -> MapOut:
@@ -648,7 +792,7 @@ class MapsService:
     async def overwrite_fs(self, map_id, confirm: bool = False) -> MapOut:
         """DB 模式 → FS 模式。
 
-        流程：①备份 DB JSON → ②rmtree 旧磁盘目录 → ③按 DB 树重建 →
+        流程：①备份 DB JSON → ②清空旧磁盘目录内容（保留 .git）→ ③按 DB 树重建 →
              ④改 mode='fs' + sync_at（事务保护）。
         """
         map_row = await require_map(self.repo, map_id)
@@ -684,7 +828,14 @@ class MapsService:
         full = _abs(target_path)
         try:
             if full.exists():
-                _shutil.rmtree(full)
+                # 覆盖磁盘时保留 .git，避免丢失仓库历史与远程配置；其余内容按 DB 树重建
+                for child in full.iterdir():
+                    if child.name == ".git":
+                        continue
+                    if child.is_dir() and not child.is_symlink():
+                        _shutil.rmtree(child)
+                    else:
+                        child.unlink()
             full.mkdir(parents=True, exist_ok=True)
             self._rebuild_fs_from_map(full, current_tree)
         except Exception as disk_err:

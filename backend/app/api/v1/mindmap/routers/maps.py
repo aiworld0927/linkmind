@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.v1.mindmap.schemas.maps import (
     MapCreateIn,
     MapExportOut,
+    MapImportGitIn,
     MapImportIn,
     MapImportTextIn,
     MapOut,
@@ -55,6 +56,16 @@ async def import_map(
       mode='db'        ：扫目录全落 DB（或直接提交 TreeMap nodes 字段）。
     """
     return ok(await _service(session).import_map(payload, force=force), msg="导入成功")
+
+
+@maps_router.post("/import-git", response_model=ApiResponse[MapOut])
+async def import_git(
+    payload: MapImportGitIn,
+    session: AsyncSession = Depends(get_db),
+    _user=Depends(get_current_user),
+):
+    """C-23 从 Git 仓库地址克隆到知识库并注册为磁盘真源地图。"""
+    return ok(await _service(session).import_git(payload), msg="导入成功")
 
 
 @maps_router.get("/export", response_model=ApiResponse[MapExportOut])

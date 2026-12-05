@@ -177,6 +177,19 @@ TreeNodeOut.model_rebuild()
 TreeNodeIn.model_rebuild()
 
 
+class MapImportGitIn(BaseModel):
+    """POST /maps/import-git：从 Git 仓库地址克隆目录并注册为磁盘真源地图。"""
+
+    url: str = Field(min_length=1, max_length=1024, description="Git 仓库地址（http/https/ssh/git）")
+    branch: str | None = Field(default=None, max_length=120, description="分支；留空使用默认分支")
+    name: str | None = Field(
+        default=None,
+        max_length=30,
+        description="导入后的目录名；留空从仓库地址推导",
+    )
+    desc: str = Field(default="", max_length=80)
+
+
 class MapImportTextIn(BaseModel):
     """POST /maps/import-text：TXT 大纲文本 → DB 真源知识地图。
 

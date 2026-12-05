@@ -3,7 +3,12 @@ import type { NotePayload, RepoRef, TreeNode, TreeNodeProp, TreeMap } from '@/ty
 import { countNodes, countProps, VIEW_MAX_K, VIEW_MIN_K } from '@/utils/layout';
 import { errorMessage } from '@/utils/http';
 import { mindmapApi } from '@/features/mindmap/api';
-import type { ImportMapPayload, ImportTextPayload, MapSummary } from '@/features/mindmap/api';
+import type {
+  ImportGitPayload,
+  ImportMapPayload,
+  ImportTextPayload,
+  MapSummary,
+} from '@/features/mindmap/api';
 
 // ---------- Modal 类型 ----------
 export interface MapModalState {
@@ -193,6 +198,8 @@ interface StoreState {
   ) => Promise<TreeMap>;
   deleteMap: (mapId: string) => Promise<void>;
   importMap: (payload: ImportMapPayload) => Promise<TreeMap>;
+  /** C-23 从 Git 地址克隆并导入为磁盘真源地图 */
+  importGit: (payload: ImportGitPayload) => Promise<TreeMap>;
   /** C-18 TXT 大纲导入（DB 真源） */
   importText: (payload: ImportTextPayload) => Promise<TreeMap>;
   /** C-19 用 TXT 大纲整体替换当前地图结构（仅 DB 真源） */
@@ -453,6 +460,16 @@ export const useAppStore = create<StoreState>((set, get) => {
         maps: s.maps.some((m) => m.id === map.id) ? s.maps : [...s.maps, map],
       }));
       logOp(`导入知识地图：${map.title}`);
+      return map;
+    },
+
+    importGit: async (payload) => {
+      const { data } = await mindmapApi.importGit(payload);
+      const map = withCounts(data);
+      set((s) => ({
+        maps: s.maps.some((m) => m.id === map.id) ? s.maps : [...s.maps, map],
+      }));
+      logOp(`从 Git 导入知识地图：${map.title}`);
       return map;
     },
 

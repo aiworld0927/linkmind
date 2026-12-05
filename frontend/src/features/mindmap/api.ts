@@ -70,6 +70,16 @@ export interface ImportMapPayload {
   force?: boolean;
 }
 
+export interface ImportGitPayload {
+  /** Git 仓库地址（http/https/ssh/git） */
+  url: string;
+  /** 分支；留空使用默认分支 */
+  branch?: string | null;
+  /** 导入后的目录名；留空从仓库地址推导 */
+  name?: string | null;
+  desc?: string;
+}
+
 export const mindmapApi = {
   /** C-1 地图列表（分页） */
   listMaps(page = 1, pageSize = 100, keyword?: string): Promise<ApiResult<Page<MapSummary>>> {
@@ -127,6 +137,11 @@ export const mindmapApi = {
     const { force, ...body } = payload;
     const qs = force ? '?force=1' : '';
     return request<TreeMap>(`/maps/import${qs}`, json('POST', body));
+  },
+
+  /** C-23 从 Git 地址克隆到知识库并注册为磁盘真源地图 */
+  importGit(payload: ImportGitPayload): Promise<ApiResult<TreeMap>> {
+    return request<TreeMap>('/maps/import-git', json('POST', payload));
   },
 
   /**
